@@ -1,0 +1,10 @@
+[
+  {"name":"PM Scholarship Scheme","type":"Student Scholarship","min_age":18,"max_income":250000,"category":["SC","ST","OBC"],"student":true,"documents":["Aadhar Card","College ID"]},
+  {"name":"INSPIRE Scholarship","type":"Student Scholarship","min_age":17,"max_income":800000,"category":["ALL"],"student":true,"documents":["12th Marksheet","Aadhar Card"]},
+  {"name":"Post Matric Scholarship","type":"Student Scholarship","min_age":15,"max_income":300000,"category":["SC","ST","OBC","Minority"],"student":true,"documents":["Caste Certificate","Income Certificate"]},
+  {"name":"PM Kaushal Vikas Yojana","type":"Skill Development","min_age":18,"max_income":500000,"category":["ALL"],"student":false,"documents":["Aadhar Card","Bank Account"]},
+  {"name":"Startup India Scheme","type":"Professional / Startup","min_age":18,"max_income":1000000,"category":["ALL"],"student":false,"documents":["Business Plan","PAN Card"]},
+  {"name":"PM Mudra Yojana","type":"Business Loan","min_age":18,"max_income":800000,"category":["ALL"],"student":false,"documents":["Aadhar Card","Bank Account"]},
+  {"name":"PM Kisan Samman Nidhi","type":"Farmer Welfare","min_age":18,"max_income":300000,"category":["ALL"],"student":false,"documents":["Land Records","Aadhar Card"]},
+  {"name":"National Apprenticeship Training Scheme","type":"Professional Training","min_age":18,"max_income":600000,"category":["ALL"],"student":false,"documents":["Degree Certificate","Aadhar Card"]}
+]
