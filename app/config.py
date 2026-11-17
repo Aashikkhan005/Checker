@@ -21,7 +21,8 @@ class Config:
 
     BASE_DIR: Path = BASE_DIR
     DATA_PATH: Path = BASE_DIR / "data" / "schemes.json"
-    MODEL_PATH: Path = BASE_DIR / "ml" / "model.pkl"
+    MODEL_PATH: Path = BASE_DIR / "ml" / "model.joblib"
+    METADATA_PATH: Path = BASE_DIR / "ml" / "model_metadata.json"
     TEMPLATES_DIR: Path = BASE_DIR / "templates"
     STATIC_DIR: Path = BASE_DIR / "static"
 
@@ -34,4 +35,3 @@ class Config:
 
 # Default singleton instance
 config = Config()
-

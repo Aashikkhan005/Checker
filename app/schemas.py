@@ -37,3 +37,4 @@ class SchemeSchema(BaseModel):
         if max_age is not None and max_age < min_age:
             raise ValueError(f"max_age ({max_age}) cannot be less than min_age ({min_age})")
         return max_age
+
