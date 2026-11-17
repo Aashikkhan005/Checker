@@ -40,3 +40,4 @@ def create_app(cfg: Optional[Config] = None) -> Flask:
     app.register_blueprint(main_bp)
 
     return app
+

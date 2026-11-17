@@ -38,18 +38,21 @@ def index() -> str:
     not_eligible_view: list[dict[str, Any]] = []
     user_query: str = ""
     parsed_profile: dict[str, Any] | None = None
+    missing_fields: list[str] = []
 
     if request.method == "POST":
         user_query = request.form.get("details", "").strip()
 
         if user_query:
-            # 1. Parse freeform text into typed UserProfile
-            user = parse_user_input(user_query)
+            # 1. Parse freeform text into typed UserProfile + undetected fields
+            user, missing_fields = parse_user_input(user_query)
             parsed_profile = {
                 "age": user.age,
                 "income": user.income,
                 "student": user.student,
                 "category": user.category,
+                "gender": user.gender,
+                "state": user.state,
             }
 
             # 2. Load schemes from configured storage
@@ -86,4 +89,5 @@ def index() -> str:
         not_eligible=not_eligible_view,
         user_query=user_query,
         parsed_profile=parsed_profile,
+        missing_fields=missing_fields,
     )

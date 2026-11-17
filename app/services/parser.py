@@ -1,7 +1,8 @@
-"""Natural language parser for extracting structured user profiles.
+"""Natural language entity extraction service for citizen queries.
 
-Converts freeform citizen descriptions (e.g., 'I am 22 years old student, income 2.5 lakh, OBC')
-into validated UserProfile domain objects with word-boundary matching and robust regex.
+Extracts structured demographic and socio-economic attributes from unstructured
+text using robust regular expressions, strict word boundaries, and phonetic/contextual
+heuristics. Detects missing fields to prompt the user for clarification.
 """
 
 from __future__ import annotations
@@ -11,128 +12,301 @@ from typing import Optional
 
 from app.models import UserProfile
 
+# Comprehensive mapping of Indian States and Union Territories (and common abbreviations)
+INDIAN_STATES: dict[str, str] = {
+    "andhra pradesh": "Andhra Pradesh",
+    "arunachal pradesh": "Arunachal Pradesh",
+    "assam": "Assam",
+    "bihar": "Bihar",
+    "chhattisgarh": "Chhattisgarh",
+    "goa": "Goa",
+    "gujarat": "Gujarat",
+    "haryana": "Haryana",
+    "himachal pradesh": "Himachal Pradesh",
+    "jharkhand": "Jharkhand",
+    "karnataka": "Karnataka",
+    "kerala": "Kerala",
+    "madhya pradesh": "Madhya Pradesh",
+    "maharashtra": "Maharashtra",
+    "manipur": "Manipur",
+    "meghalaya": "Meghalaya",
+    "mizoram": "Mizoram",
+    "nagaland": "Nagaland",
+    "odisha": "Odisha",
+    "orissa": "Odisha",
+    "punjab": "Punjab",
+    "rajasthan": "Rajasthan",
+    "sikkim": "Sikkim",
+    "tamil nadu": "Tamil Nadu",
+    "tamilnadu": "Tamil Nadu",
+    "telangana": "Telangana",
+    "tripura": "Tripura",
+    "uttar pradesh": "Uttar Pradesh",
+    "uttarakhand": "Uttarakhand",
+    "west bengal": "West Bengal",
+    "delhi": "Delhi",
+    "new delhi": "Delhi",
+    "jammu and kashmir": "Jammu and Kashmir",
+    "jammu & kashmir": "Jammu and Kashmir",
+    "ladakh": "Ladakh",
+    "puducherry": "Puducherry",
+    "pondicherry": "Puducherry",
+    "chandigarh": "Chandigarh",
+}
 
-def parse_age(text: str) -> int:
-    """Extract age from input text with support for various phrasing.
+# Standalone state abbreviations that require strict word boundaries
+STATE_ABBREVIATIONS: dict[str, str] = {
+    "up": "Uttar Pradesh",
+    "mp": "Madhya Pradesh",
+    "wb": "West Bengal",
+    "j&k": "Jammu and Kashmir",
+    "hp": "Himachal Pradesh",
+    "ap": "Andhra Pradesh",
+}
 
-    Supported formats:
-        - "22 years old", "22 years", "22 yr", "22yo", "22 y/o"
-        - "age 22", "age: 22", "age - 22"
-        - "I am 22"
+
+def parse_age(text: str) -> Optional[int]:
+    """Extract age in years from input text.
+
+    Supports:
+        - "22 years", "22 yrs", "22 yr", "22 years old", "22-year-old", "22yo", "22 y/o"
+        - "age 22", "age: 22", "age is 22", "aged 22", "age-22"
+        - "I am 22", "i'm 22"
 
     Args:
-        text: Lowercased user input string.
+        text: User input string.
 
     Returns:
-        Integer age if found and within realistic human range (5-120), else 0.
+        Integer age if found and within 5-120 range, else None.
     """
+    clean_text = (text or "").lower()
     patterns = [
-        r"\b(\d{1,3})\s*(?:years?\s*old|years?|yrs?|yo|y/o)\b",
-        r"\bage\s*[:=-]?\s*(\d{1,3})\b",
-        r"\bi\s*am\s+(\d{1,3})\b",
+        # Hyphenated or suffixed: "22-year-old", "22 years old", "22 yrs", "22yo"
+        r"\b(\d{1,3})\s*(?:-|–)?\s*(?:years?\s*old|years?|yrs?|yr|yo|y/o)\b",
+        # Prefix forms: "age 22", "age: 22", "age is 22", "aged 22", "age-22"
+        r"\bage[d]?\s*[:=-]?\s*(\d{1,3})\b",
+        # Declarative forms: "i am 22", "i'm 22"
+        r"\b(?:i\s*am|i'm)\s+(\d{1,3})\b",
     ]
     for pattern in patterns:
-        match = re.search(pattern, text)
+        match = re.search(pattern, clean_text, re.IGNORECASE)
         if match:
             age = int(match.group(1))
             if 5 <= age <= 120:
                 return age
-    return 0
+    return None
 
 
-def parse_income(text: str) -> int:
-    """Extract annual income in INR from input text.
+def parse_income(text: str) -> Optional[int]:
+    """Extract annual household income in INR from input text.
 
     Supports:
-        - Lakhs/Lacs: "2 lakh", "2.5 lakhs", "1.5 lac", "3L"
-        - Thousands: "50k", "50 thousand"
-        - Formatted raw numbers: "2,50,000", "200000"
+        - Lakhs: "2 lakh", "2.5 lakh", "2.5 lakhs", "1.8 lac", "2 lacs"
+        - LPA: "income 3 LPA", "3 LPA", "3.5 lpa"
+        - Thousands: "50k", "50 k", "75 thousand"
+        - Formatted currency: "Rs 2,00,000", "rs. 2,00,000", "₹2,00,000", "INR 2,00,000"
+        - Raw numbers: "200000", "250000"
 
     Args:
-        text: Lowercased user input string.
+        text: User input string.
 
     Returns:
-        Annual income in INR as an integer, defaulting to 0 if not detected.
+        Annual income in INR as an integer, or None if undetected.
     """
-    # 1. Check for decimal or integer lakh/lac expressions (e.g. 2.5 lakh)
-    match_lakh = re.search(r"(\d+(?:\.\d+)?)\s*(?:lakhs?|lacs?|lac|\bl\b)", text)
+    clean_text = (text or "").lower()
+
+    # 1. LPA (Lakhs Per Annum): "income 3 LPA", "3.5 lpa"
+    match_lpa = re.search(r"(\d+(?:\.\d+)?)\s*lpa\b", clean_text, re.IGNORECASE)
+    if match_lpa:
+        return int(float(match_lpa.group(1)) * 100_000)
+
+    # 2. Lakhs / Lacs: "2 lakh", "2.5 lakh", "1.8 lac"
+    match_lakh = re.search(r"(\d+(?:\.\d+)?)\s*(?:lakhs?|lacs?|lac|\bl\b)", clean_text, re.IGNORECASE)
     if match_lakh:
         return int(float(match_lakh.group(1)) * 100_000)
 
-    # 2. Check for thousands / 'k' expressions (e.g. 50k, 80 thousand)
-    match_k = re.search(r"(\d+(?:\.\d+)?)\s*(?:k|thousands?)\b", text)
+    # 3. Crores / Cr: "1 crore", "1.2 cr"
+    match_cr = re.search(r"(\d+(?:\.\d+)?)\s*(?:crores?|cr)\b", clean_text, re.IGNORECASE)
+    if match_cr:
+        return int(float(match_cr.group(1)) * 10_000_000)
+
+    # 4. Thousands / k: "50k", "50 thousand"
+    match_k = re.search(r"(\d+(?:\.\d+)?)\s*(?:k|thousands?)\b", clean_text, re.IGNORECASE)
     if match_k:
         return int(float(match_k.group(1)) * 1_000)
 
-    # 3. Check for standard numeric representations (e.g. 2,50,000 or 250000)
-    match_raw = re.search(r"(?:(?:rs\.?|inr|₹|income)\s*[:=-]?\s*)?(\d{1,3}(?:,\d{2,3})+|\d{4,9})\b", text)
-    if match_raw:
-        cleaned = match_raw.group(1).replace(",", "")
+    # 5. Prefixed currency: "Rs 2,00,000", "₹2,00,000", "inr 200000"
+    match_currency = re.search(
+        r"(?:rs\.?|inr|₹|income(?:\s*(?:is|of|:|=))?)\s*[:=-]?\s*(\d{1,3}(?:,\d{2,3})+|\d{4,9})\b",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if match_currency:
+        cleaned = match_currency.group(1).replace(",", "")
         try:
             return int(cleaned)
         except ValueError:
             pass
 
-    return 0
+    # 6. Standalone comma-formatted number: "2,00,000" or 5-8 digit raw integer: "200000"
+    match_raw_comma = re.search(r"\b(\d{1,3}(?:,\d{2,3})+)\b", clean_text)
+    if match_raw_comma:
+        return int(match_raw_comma.group(1).replace(",", ""))
+
+    match_raw_digits = re.search(r"\b(\d{5,8})\b", clean_text)
+    if match_raw_digits:
+        return int(match_raw_digits.group(1))
+
+    return None
 
 
-def parse_category(text: str) -> str:
-    """Detect demographic reservation category using strict word boundaries.
+def parse_category(text: str) -> Optional[str]:
+    """Extract demographic reservation category using strict word boundaries.
 
-    Crucially uses word boundaries `\\b` to avoid matching substrings inside
-    words (e.g., preventing 'student' from matching 'st').
+    Ensures that short category tags do not match substrings inside words:
+        - "sc" does NOT match "scholarship", "scheme", "school", "science"
+        - "st" does NOT match "student", "studying", "state", "start"
+        - "gen" does NOT match "generation", "gender"
 
     Args:
-        text: Lowercased user input string.
+        text: User input string.
 
     Returns:
-        Normalized category: 'OBC', 'SC', 'ST', 'EWS', 'MINORITY', or 'GENERAL'.
+        One of 'OBC', 'SC', 'ST', 'EWS', 'Minority', 'GENERAL', or None if undetected.
     """
-    if re.search(r"\b(obc-ncl|obc)\b", text):
+    clean_text = (text or "").lower()
+
+    if re.search(r"\b(obc-ncl|obc|other backward class(?:es)?)\b", clean_text, re.IGNORECASE):
         return "OBC"
-    if re.search(r"\b(sc)\b", text):
+    if re.search(r"\b(sc|scheduled caste)\b", clean_text, re.IGNORECASE):
         return "SC"
-    if re.search(r"\b(st)\b", text):
+    if re.search(r"\b(st|scheduled tribe)\b", clean_text, re.IGNORECASE):
         return "ST"
-    if re.search(r"\b(ews)\b", text):
+    if re.search(r"\b(ews|economically weaker section)\b", clean_text, re.IGNORECASE):
         return "EWS"
-    if re.search(r"\b(minority|minorities)\b", text):
+    if re.search(r"\b(minority|minorities|muslim|sikh|christian|jain|buddhist|parsi)\b", clean_text, re.IGNORECASE):
         return "Minority"
-    if re.search(r"\b(general|gen|unreserved|ur|open)\b", text):
+    if re.search(r"\b(general|gen|unreserved|open category|open quota|\bur\b)\b", clean_text, re.IGNORECASE):
         return "GENERAL"
-    return "GENERAL"
+
+    return None
 
 
-def parse_student_status(text: str) -> bool:
-    """Determine whether the applicant is a student.
-
-    Accounts for negative qualifiers such as 'not a student' or 'graduated'.
+def parse_student_status(text: str) -> Optional[bool]:
+    """Determine whether the user is an enrolled student or non-student.
 
     Args:
-        text: Lowercased user input string.
+        text: User input string.
 
     Returns:
-        True if current student status is indicated, False otherwise.
+        True if current student status is indicated,
+        False if explicitly indicated as non-student/employed,
+        None if undetected.
     """
-    if re.search(r"\b(not\s+a\s+student|non-student|completed\s+studies|graduated|employed)\b", text):
+    clean_text = (text or "").lower()
+
+    # Negative assertions take precedence
+    negative_pattern = (
+        r"\b(not\s+(?:a\s+)?student|non-student|completed\s+(?:my\s+)?(?:studies|graduation|college)|"
+        r"graduated|working\s+professional|employed|employee|farmer|businessman|job\s+holder)\b"
+    )
+    if re.search(negative_pattern, clean_text, re.IGNORECASE):
         return False
-    return bool(re.search(r"\b(student|studying|college|school|undergrad|pursuing|matric)\b", text))
+
+    # Positive assertions
+    positive_pattern = (
+        r"\b(student|studying|college|school|undergrad|undergraduate|postgrad|"
+        r"postgraduate|pursuing|matric|enrolled|btech|bsc|bcom|ba|mtech|msc|mba|phd)\b"
+    )
+    if re.search(positive_pattern, clean_text, re.IGNORECASE):
+        return True
+
+    return None
 
 
-def parse_user_input(raw_text: str) -> UserProfile:
-    """Convert unformatted citizen query into a structured UserProfile.
+def parse_gender(text: str) -> Optional[str]:
+    """Detect gender identity from input text.
 
     Args:
-        raw_text: Raw string provided by the user via web form or API.
+        text: User input string.
 
     Returns:
-        Structured UserProfile with normalized values.
+        'FEMALE', 'MALE', 'OTHER', or None if undetected.
+    """
+    clean_text = (text or "").lower()
+
+    if re.search(r"\b(female|woman|women|girl|daughter|lady)\b", clean_text, re.IGNORECASE):
+        return "FEMALE"
+    if re.search(r"\b(male|man|men|boy|son|gentleman)\b", clean_text, re.IGNORECASE):
+        return "MALE"
+    if re.search(r"\b(transgender|trans|non-binary|queer|other gender)\b", clean_text, re.IGNORECASE):
+        return "OTHER"
+    return None
+
+
+def parse_state(text: str) -> Optional[str]:
+    """Detect Indian State or Union Territory from input text.
+
+    Args:
+        text: User input string.
+
+    Returns:
+        Standardized Title-Cased State name, or None if undetected.
+    """
+    clean_text = (text or "").lower()
+
+    # 1. Full state and UT names (longer matches checked first)
+    for state_key, canonical_name in sorted(INDIAN_STATES.items(), key=lambda x: len(x[0]), reverse=True):
+        if re.search(rf"\b{re.escape(state_key)}\b", clean_text, re.IGNORECASE):
+            return canonical_name
+
+    # 2. Strict abbreviations (e.g., UP, MP, WB)
+    for abbr, canonical_name in STATE_ABBREVIATIONS.items():
+        if re.search(rf"\b{re.escape(abbr)}\b", clean_text, re.IGNORECASE):
+            return canonical_name
+
+    return None
+
+
+def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
+    """Convert unformatted citizen query into a structured UserProfile and missing fields list.
+
+    Args:
+        raw_text: Raw string provided by user.
+
+    Returns:
+        A tuple of:
+            - UserProfile: Populated domain dataclass (undetected fields set to None).
+            - list[str]: List of essential field names that could not be detected.
     """
     text = (raw_text or "").lower()
-    return UserProfile(
-        age=parse_age(text),
-        income=parse_income(text),
-        student=parse_student_status(text),
-        category=parse_category(text),
+
+    age = parse_age(text)
+    income = parse_income(text)
+    student = parse_student_status(text)
+    category = parse_category(text)
+    gender = parse_gender(text)
+    state = parse_state(text)
+
+    profile = UserProfile(
+        age=age,
+        income=income,
+        student=student,
+        category=category,
+        gender=gender,
+        state=state,
         raw_text=raw_text,
     )
+
+    # Core fields essential for eligibility evaluation
+    missing_fields: list[str] = []
+    if age is None:
+        missing_fields.append("age")
+    if income is None:
+        missing_fields.append("annual income")
+    if student is None:
+        missing_fields.append("student status")
+    if category is None:
+        missing_fields.append("category (General, OBC, SC, ST, EWS, Minority)")
+
+    return profile, missing_fields

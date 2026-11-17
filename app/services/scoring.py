@@ -2,6 +2,7 @@
 
 Combines rule-based feature extraction with machine learning inference to compute
 a normalized fit score (0.0 - 100.0%) for each scheme relative to the user.
+Handles optional or missing profile fields safely.
 """
 
 from __future__ import annotations
@@ -22,10 +23,12 @@ logger = logging.getLogger(__name__)
 def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     """Extract joint feature vector between applicant and scheme.
 
+    Handles None values in UserProfile safely.
+
     Features:
-        0: Normalized age above minimum (capped at 50)
+        0: Normalized age above minimum
         1: Income consumption ratio (user_income / scheme_max_income)
-        2: Quota specificity (1 if user's category specifically listed in scheme, else 0)
+        2: Quota specificity (1 if user's category specifically listed in scheme, else 0.5)
         3: Student alignment (1 if user.student == scheme.student, else 0)
         4: Normalized income headroom in lakhs
 
@@ -36,11 +39,16 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     Returns:
         1D numpy array of shape (5,) with float values.
     """
-    age_delta = max(0.0, float(user.age - scheme.min_age))
-    income_ratio = float(user.income) / float(max(scheme.max_income, 1))
-    is_targeted_category = 1.0 if user.category in scheme.category and "ALL" not in scheme.category else 0.5
-    student_match = 1.0 if user.student == scheme.student else 0.0
-    income_headroom = max(0.0, float(scheme.max_income - user.income)) / 100_000.0
+    user_age = user.age if user.age is not None else scheme.min_age
+    user_income = user.income if user.income is not None else scheme.max_income
+    user_category = user.category if user.category is not None else "GENERAL"
+    user_student = user.student if user.student is not None else False
+
+    age_delta = max(0.0, float(user_age - scheme.min_age))
+    income_ratio = float(user_income) / float(max(scheme.max_income, 1))
+    is_targeted_category = 1.0 if user_category in scheme.category and "ALL" not in scheme.category else 0.5
+    student_match = 1.0 if user_student == scheme.student else 0.0
+    income_headroom = max(0.0, float(scheme.max_income - user_income)) / 100_000.0
 
     return np.array([age_delta, income_ratio, is_targeted_category, student_match, income_headroom], dtype=np.float64)
 
@@ -79,12 +87,16 @@ class SchemeScorer:
             - Category alignment / reservation focus: up to 30 pts
             - Student alignment: up to 20 pts
         """
-        # Income factor (lower income = higher social assistance need)
-        headroom_ratio = max(0.0, 1.0 - (float(user.income) / float(max(scheme.max_income, 1))))
+        user_income = user.income if user.income is not None else scheme.max_income
+        user_category = user.category if user.category is not None else "GENERAL"
+        user_student = user.student if user.student is not None else False
+
+        # Income factor
+        headroom_ratio = max(0.0, 1.0 - (float(user_income) / float(max(scheme.max_income, 1))))
         income_score = headroom_ratio * 50.0
 
         # Category factor
-        if user.category in scheme.category and "ALL" not in scheme.category:
+        if user_category in scheme.category and "ALL" not in scheme.category:
             category_score = 30.0
         elif "ALL" in scheme.category:
             category_score = 20.0
@@ -92,7 +104,7 @@ class SchemeScorer:
             category_score = 5.0
 
         # Student status factor
-        student_score = 20.0 if user.student == scheme.student else 5.0
+        student_score = 20.0 if user_student == scheme.student else 5.0
 
         total = income_score + category_score + student_score
         return round(float(np.clip(total, 5.0, 99.0)), 1)

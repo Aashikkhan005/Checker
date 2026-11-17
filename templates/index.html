@@ -24,7 +24,7 @@
                 <form method="POST" action="{{ url_for('main.index') }}">
                     <div class="mb-3">
                         <textarea name="details" class="form-control"
-                            placeholder="Example: I am 22 years old student, income 2 lakh, OBC category"
+                            placeholder="Example: I am 22 years old student from Maharashtra, income 2.5 lakh, OBC category"
                             rows="4" required>{{ user_query }}</textarea>
                     </div>
 
@@ -35,14 +35,28 @@
                     </div>
                 </form>
 
+                {% if missing_fields %}
+                <div class="alert alert-warning mt-3 mb-0 py-2 px-3 small d-flex align-items-center" role="alert">
+                    <div>
+                        ⚠️ <strong>Incomplete Details:</strong> Could not detect your <strong>{{ missing_fields|join(', ') }}</strong>. Please specify them for exact eligibility checks.
+                    </div>
+                </div>
+                {% endif %}
+
                 {% if parsed_profile %}
                 <div class="mt-4 pt-3 border-top border-white-50">
                     <p class="mb-2 small text-light text-uppercase fw-bold">Parsed Citizen Profile:</p>
                     <div class="d-flex flex-wrap gap-2">
-                        <span class="parsed-badge">Age: <strong>{{ parsed_profile.age if parsed_profile.age > 0 else 'Not specified' }}</strong></span>
-                        <span class="parsed-badge">Income: <strong>₹{{ "{:,}".format(parsed_profile.income) }}</strong></span>
-                        <span class="parsed-badge">Category: <strong>{{ parsed_profile.category }}</strong></span>
-                        <span class="parsed-badge">Student: <strong>{{ 'Yes' if parsed_profile.student else 'No' }}</strong></span>
+                        <span class="parsed-badge">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
+                        <span class="parsed-badge">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
+                        <span class="parsed-badge">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
+                        <span class="parsed-badge">Student: <strong>{{ 'Yes' if parsed_profile.student is true else ('No' if parsed_profile.student is false else 'Not specified') }}</strong></span>
+                        {% if parsed_profile.gender %}
+                        <span class="parsed-badge">Gender: <strong>{{ parsed_profile.gender }}</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.state %}
+                        <span class="parsed-badge">State: <strong>{{ parsed_profile.state }}</strong></span>
+                        {% endif %}
                     </div>
                 </div>
                 {% endif %}

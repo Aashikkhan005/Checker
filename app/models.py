@@ -15,22 +15,31 @@ class UserProfile:
     """Extracted citizen profile from freeform user input.
 
     Attributes:
-        age: Candidate's age in years.
-        income: Annual household income in Indian Rupees (INR).
-        student: Whether the user is currently a student.
-        category: Reservation or demographic category (e.g., 'GENERAL', 'OBC', 'SC', 'ST').
+        age: Candidate's age in years (None if undetected).
+        income: Annual household income in Indian Rupees (None if undetected).
+        student: Whether the user is currently a student (None if undetected).
+        category: Reservation category e.g., 'GENERAL', 'OBC', 'SC', 'ST', 'EWS', 'Minority' (None if undetected).
+        gender: Optional gender identity e.g., 'FEMALE', 'MALE', 'OTHER'.
+        state: Optional Indian state or union territory.
         raw_text: Original raw input string for auditability.
     """
 
-    age: int
-    income: int
-    student: bool
-    category: str = "GENERAL"
+    age: Optional[int] = None
+    income: Optional[int] = None
+    student: Optional[bool] = None
+    category: Optional[str] = None
+    gender: Optional[str] = None
+    state: Optional[str] = None
     raw_text: str = ""
 
     def __post_init__(self) -> None:
         """Normalize attributes on initialization."""
-        self.category = self.category.upper().strip()
+        if self.category is not None:
+            self.category = self.category.strip()
+        if self.gender is not None:
+            self.gender = self.gender.upper().strip()
+        if self.state is not None:
+            self.state = self.state.strip().title()
 
 
 @dataclass

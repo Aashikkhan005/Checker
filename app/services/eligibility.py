@@ -2,6 +2,7 @@
 
 Executes deterministic checks across demographic and socio-economic dimensions
 including age bounds, income ceilings, reservation categories, and student status.
+Gracefully handles missing or unparsed profile attributes.
 """
 
 from __future__ import annotations
@@ -50,34 +51,47 @@ def evaluate_scheme(user: UserProfile, scheme: Scheme) -> EligibilityResult:
     reasons: list[str] = []
 
     # 1. Age verification
-    if user.age < scheme.min_age:
-        reasons.append(
-            f"Age {user.age} is below minimum requirement ({scheme.min_age} years)"
-        )
-    if scheme.max_age is not None and user.age > scheme.max_age:
-        reasons.append(
-            f"Age {user.age} exceeds maximum age limit ({scheme.max_age} years)"
-        )
+    if user.age is None:
+        reasons.append(f"Age not provided (requires min {scheme.min_age} years)")
+    else:
+        if user.age < scheme.min_age:
+            reasons.append(
+                f"Age {user.age} is below minimum requirement ({scheme.min_age} years)"
+            )
+        if scheme.max_age is not None and user.age > scheme.max_age:
+            reasons.append(
+                f"Age {user.age} exceeds maximum age limit ({scheme.max_age} years)"
+            )
 
     # 2. Income verification
-    if user.income > scheme.max_income:
+    if user.income is None:
+        reasons.append(f"Annual income not provided (ceiling ₹{scheme.max_income:,})")
+    elif user.income > scheme.max_income:
         reasons.append(
             f"Annual income ₹{user.income:,} exceeds maximum threshold of ₹{scheme.max_income:,}"
         )
 
     # 3. Demographic category verification
     normalized_categories = [c.upper() for c in scheme.category]
-    if "ALL" not in normalized_categories and user.category.upper() not in normalized_categories:
-        eligible_cats = ", ".join(scheme.category)
-        reasons.append(
-            f"Category '{user.category}' is not eligible (Eligible: {eligible_cats})"
-        )
+    if "ALL" not in normalized_categories:
+        if user.category is None:
+            eligible_cats = ", ".join(scheme.category)
+            reasons.append(f"Category not specified (Eligible: {eligible_cats})")
+        elif user.category.upper() not in normalized_categories:
+            eligible_cats = ", ".join(scheme.category)
+            reasons.append(
+                f"Category '{user.category}' is not eligible (Eligible: {eligible_cats})"
+            )
 
     # 4. Student status verification
-    if scheme.student and not user.student:
-        reasons.append("Scheme strictly requires current student status")
-    elif not scheme.student and user.student:
-        reasons.append("Scheme is reserved for non-students / working professionals")
+    if scheme.student:
+        if user.student is None:
+            reasons.append("Student status not specified (scheme requires enrolled student)")
+        elif not user.student:
+            reasons.append("Scheme strictly requires current student status")
+    else:
+        if user.student is True:
+            reasons.append("Scheme is reserved for non-students / working professionals")
 
     is_eligible = len(reasons) == 0
     return EligibilityResult(scheme=scheme, is_eligible=is_eligible, reasons=reasons)

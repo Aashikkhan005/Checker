@@ -1,59 +1,192 @@
-"""Unit tests for natural language profile parsing."""
+"""Pytest suite for natural language entity extraction in services/parser.py.
 
-import unittest
+Includes over 15 tricky real-world scenarios testing word boundaries, currency variations,
+age formats, category isolation, state/gender detection, and missing-field reporting.
+"""
+
+import pytest
 
 from app.services.parser import (
     parse_age,
     parse_category,
+    parse_gender,
     parse_income,
+    parse_state,
     parse_student_status,
     parse_user_input,
 )
 
 
-class TestParser(unittest.TestCase):
-    """Test cases verifying regex robustness and edge-case handling."""
+# ---------------------------------------------------------------------------
+# Individual Component Unit Tests
+# ---------------------------------------------------------------------------
 
-    def test_student_st_collision_bug_fixed(self):
-        """CRITICAL: Ensure the word 'student' does not accidentally trigger the 'ST' category."""
-        text_general = "I am a 22 year old student with income 2 lakh, general category"
-        profile_gen = parse_user_input(text_general)
-        self.assertTrue(profile_gen.student)
-        self.assertEqual(profile_gen.category, "GENERAL")
-
-        text_obc = "I am a student, income 3 lakh, OBC"
-        profile_obc = parse_user_input(text_obc)
-        self.assertTrue(profile_obc.student)
-        self.assertEqual(profile_obc.category, "OBC")
-
-        text_st = "I am a student from ST category"
-        profile_st = parse_user_input(text_st)
-        self.assertTrue(profile_st.student)
-        self.assertEqual(profile_st.category, "ST")
-
-    def test_age_parsing_variations(self):
-        """Verify various phrasings of age are correctly extracted."""
-        self.assertEqual(parse_age("I am 22 years old"), 22)
-        self.assertEqual(parse_age("25 yrs, student"), 25)
-        self.assertEqual(parse_age("age: 30, income 5 lakh"), 30)
-        self.assertEqual(parse_age("i am 19"), 19)
-        self.assertEqual(parse_age("random text with no age"), 0)
-
-    def test_income_parsing_variations(self):
-        """Verify integer, decimal, and suffix forms of income."""
-        self.assertEqual(parse_income("income 2 lakh"), 200_000)
-        self.assertEqual(parse_income("income 2.5 lakh"), 250_000)
-        self.assertEqual(parse_income("earning 1.2 lacs"), 120_000)
-        self.assertEqual(parse_income("salary 50k"), 50_000)
-        self.assertEqual(parse_income("income 2,50,000"), 250_000)
-        self.assertEqual(parse_income("300000"), 300_000)
-
-    def test_student_negation(self):
-        """Verify negative student status expressions are honored."""
-        self.assertTrue(parse_student_status("I am a college student"))
-        self.assertFalse(parse_student_status("I am employed and not a student"))
-        self.assertFalse(parse_student_status("graduated and working professional"))
+def test_sc_does_not_match_inside_words():
+    """Ensure 'sc' does not match inside 'scholarship', 'science', or 'scheme'."""
+    assert parse_category("looking for a scholarship scheme in computer science") is None
+    assert parse_category("scholarship applicant, open category") == "GENERAL"
+    assert parse_category("I belong to SC category and need a scholarship") == "SC"
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_st_does_not_match_inside_words():
+    """Ensure 'st' does not match inside 'student', 'studying', 'state', or 'start'."""
+    assert parse_category("student studying in state college for a startup") is None
+    assert parse_category("college student from general quota") == "GENERAL"
+    assert parse_category("I am a student from ST category") == "ST"
+
+
+def test_income_representations():
+    """Verify all required income formats parse to correct integer INR values."""
+    assert parse_income("income 2 lakh") == 200_000
+    assert parse_income("family income 2.5 lakh") == 250_000
+    assert parse_income("200000 per year") == 200_000
+    assert parse_income("Rs 2,00,000") == 200_000
+    assert parse_income("₹ 2,00,000") == 200_000
+    assert parse_income("salary 50k") == 50_000
+    assert parse_income("income 3 LPA") == 300_000
+    assert parse_income("earning 3.5 lpa") == 350_000
+    assert parse_income("no income mentioned here") is None
+
+
+def test_age_representations():
+    """Verify varied phrasing and hyphenation for age."""
+    assert parse_age("22 years") == 22
+    assert parse_age("22 yrs") == 22
+    assert parse_age("age 22") == 22
+    assert parse_age("age: 22") == 22
+    assert parse_age("22-year-old") == 22
+    assert parse_age("22yo") == 22
+    assert parse_age("i am 22") == 22
+    assert parse_age("no age given") is None
+
+
+# ---------------------------------------------------------------------------
+# 17 Tricky Integrated Query Scenarios
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "query, expected_age, expected_income, expected_student, expected_category, expected_gender, expected_state, expected_missing",
+    [
+        # 1. Classic case with clean entities
+        (
+            "I am 22 years old student, income 2 lakh, OBC",
+            22, 200_000, True, "OBC", None, None,
+            [],
+        ),
+        # 2. Scholarship word boundary check: 'scholarship' must NOT trigger SC
+        (
+            "Looking for PM scholarship for college student, age 20, income 2.5 lakh, General category",
+            20, 250_000, True, "GENERAL", None, None,
+            [],
+        ),
+        # 3. 'student' + 'studying' must NOT trigger ST category
+        (
+            "I am a 21 yrs old student studying engineering, income 200000",
+            21, 200_000, True, None, None, None,
+            ["category (General, OBC, SC, ST, EWS, Minority)"],
+        ),
+        # 4. Currency format with Rs and commas + daughter gender
+        (
+            "Looking for schemes for my daughter, 19yo college student, income Rs 2,00,000, OBC",
+            19, 200_000, True, "OBC", "FEMALE", None,
+            [],
+        ),
+        # 5. LPA format + hyphenated age + state abbreviation (UP)
+        (
+            "22-year-old boy from UP earning 3 LPA, OBC category",
+            22, 300_000, None, "OBC", "MALE", "Uttar Pradesh",
+            ["student status"],
+        ),
+        # 6. Negative student assertion ("not a student", "working professional") + 50k income
+        (
+            "I am 25 yrs old working professional, not a student, salary 50k, General category from Maharashtra",
+            25, 50_000, False, "GENERAL", None, "Maharashtra",
+            [],
+        ),
+        # 7. Valid ST candidate with student status (verifying word boundary handles real ST)
+        (
+            "Age 22, studying in Delhi, ST category, family income 2.5 lakh",
+            22, 250_000, True, "ST", None, "Delhi",
+            [],
+        ),
+        # 8. Decimal lacs with EWS category
+        (
+            "Student studying for civil services, 24 years old, EWS category, income 1.8 lacs",
+            24, 180_000, True, "EWS", None, None,
+            [],
+        ),
+        # 9. Farmer negative student context with raw numbers and state
+        (
+            "Farmer from Punjab, age: 45, income 300000, not studying",
+            45, 300_000, False, None, None, "Punjab",
+            ["category (General, OBC, SC, ST, EWS, Minority)"],
+        ),
+        # 10. Religious minority + girl + LPA
+        (
+            "Christian girl aged 21 years pursuing btech in Kerala, income 3.5 lpa",
+            21, 350_000, True, "Minority", "FEMALE", "Kerala",
+            [],
+        ),
+        # 11. Undergraduate from Karnataka with missing category
+        (
+            "I am 20, college undergraduate from Karnataka with 200000 annual income",
+            20, 200_000, True, None, None, "Karnataka",
+            ["category (General, OBC, SC, ST, EWS, Minority)"],
+        ),
+        # 12. Employed & graduated + real SC candidate
+        (
+            "23 year old male graduated and employed, earning 4.5 lakh, SC category",
+            23, 450_000, False, "SC", "MALE", None,
+            [],
+        ),
+        # 13. Empty / completely uninformative query testing missing fields
+        (
+            "Hello sir please help me find government schemes",
+            None, None, None, None, None, None,
+            ["age", "annual income", "student status", "category (General, OBC, SC, ST, EWS, Minority)"],
+        ),
+        # 14. Science word boundary check: 'science' must NOT trigger SC
+        (
+            "Studying science in Tamil Nadu, female, income 50 thousand, OBC",
+            None, 50_000, True, "OBC", "FEMALE", "Tamil Nadu",
+            ["age"],
+        ),
+        # 15. Rupee symbol with commas and open category
+        (
+            "Age-28, income ₹2,50,000, open category from Bihar, non-student",
+            28, 250_000, False, "GENERAL", None, "Bihar",
+            [],
+        ),
+        # 16. State abbreviation (WB) + Muslim minority + k format
+        (
+            "I'm 19, student, 75k income, Muslim minority from WB",
+            19, 75_000, True, "Minority", None, "West Bengal",
+            [],
+        ),
+        # 17. 'State government employee' must NOT trigger ST category from 'state'
+        (
+            "State government employee, aged 35, income 6 LPA, general quota",
+            35, 600_000, False, "GENERAL", None, None,
+            [],
+        ),
+    ],
+)
+def test_tricky_user_queries(
+    query,
+    expected_age,
+    expected_income,
+    expected_student,
+    expected_category,
+    expected_gender,
+    expected_state,
+    expected_missing,
+):
+    profile, missing_fields = parse_user_input(query)
+
+    assert profile.age == expected_age
+    assert profile.income == expected_income
+    assert profile.student == expected_student
+    assert profile.category == expected_category
+    assert profile.gender == expected_gender
+    assert profile.state == expected_state
+    assert missing_fields == expected_missing

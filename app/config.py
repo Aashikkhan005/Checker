@@ -34,3 +34,4 @@ class Config:
 
 # Default singleton instance
 config = Config()
+
