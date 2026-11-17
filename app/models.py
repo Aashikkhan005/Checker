@@ -7,7 +7,7 @@ government scheme specifications, and eligibility evaluation results.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 
 @dataclass
@@ -24,12 +24,12 @@ class UserProfile:
         raw_text: Original raw input string for auditability.
     """
 
-    age: Optional[int] = None
-    income: Optional[int] = None
-    student: Optional[bool] = None
-    category: Optional[str] = None
-    gender: Optional[str] = None
-    state: Optional[str] = None
+    age: int | None = None
+    income: int | None = None
+    student: bool | None = None
+    category: str | None = None
+    gender: str | None = None
+    state: str | None = None
     raw_text: str = ""
 
     def __post_init__(self) -> None:
@@ -64,7 +64,7 @@ class Scheme:
     name: str
     scheme_type: str
     min_age: int = 0
-    max_age: Optional[int] = None
+    max_age: int | None = None
     max_income: int = 10_000_000
     category: list[str] = field(default_factory=lambda: ["ALL"])
     student: bool = False

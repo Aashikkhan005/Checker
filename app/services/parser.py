@@ -8,7 +8,6 @@ heuristics. Detects missing fields to prompt the user for clarification.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from app.models import UserProfile
 
@@ -65,7 +64,7 @@ STATE_ABBREVIATIONS: dict[str, str] = {
 }
 
 
-def parse_age(text: str) -> Optional[int]:
+def parse_age(text: str) -> int | None:
     """Extract age in years from input text.
 
     Supports:
@@ -97,7 +96,7 @@ def parse_age(text: str) -> Optional[int]:
     return None
 
 
-def parse_income(text: str) -> Optional[int]:
+def parse_income(text: str) -> int | None:
     """Extract annual household income in INR from input text.
 
     Supports:
@@ -160,7 +159,7 @@ def parse_income(text: str) -> Optional[int]:
     return None
 
 
-def parse_category(text: str) -> Optional[str]:
+def parse_category(text: str) -> str | None:
     """Extract demographic reservation category using strict word boundaries.
 
     Ensures that short category tags do not match substrings inside words:
@@ -192,7 +191,7 @@ def parse_category(text: str) -> Optional[str]:
     return None
 
 
-def parse_student_status(text: str) -> Optional[bool]:
+def parse_student_status(text: str) -> bool | None:
     """Determine whether the user is an enrolled student or non-student.
 
     Args:
@@ -224,7 +223,7 @@ def parse_student_status(text: str) -> Optional[bool]:
     return None
 
 
-def parse_gender(text: str) -> Optional[str]:
+def parse_gender(text: str) -> str | None:
     """Detect gender identity from input text.
 
     Args:
@@ -244,7 +243,7 @@ def parse_gender(text: str) -> Optional[str]:
     return None
 
 
-def parse_state(text: str) -> Optional[str]:
+def parse_state(text: str) -> str | None:
     """Detect Indian State or Union Territory from input text.
 
     Args:

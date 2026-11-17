@@ -1,6 +1,7 @@
 """Integration tests for HTTP routes, security hardening, and JSON REST API."""
 
 import unittest
+from unittest.mock import patch
 
 from app import create_app
 
@@ -11,7 +12,6 @@ class TestRoutesAndHardening(unittest.TestCase):
     def setUp(self) -> None:
         self.app = create_app()
         self.app.config["TESTING"] = True
-        # For testing forms without full browser cookie jars, we can test CSRF toggle or API
         self.client = self.app.test_client()
 
     def test_health_check(self):
@@ -22,6 +22,14 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(data.get("status"), "healthy")
         self.assertTrue(data.get("model_loaded"))
         self.assertGreater(data.get("schemes_catalog_count"), 20)
+
+    def test_health_check_catalog_failure_fallback(self):
+        """Ensure /health gracefully reports 0 if schemes cannot be loaded."""
+        with patch("app.routes.load_schemes", side_effect=Exception("Disk error")):
+            response = self.client.get("/health")
+            self.assertEqual(response.status_code, 200)
+            data = response.get_json()
+            self.assertEqual(data.get("schemes_catalog_count"), 0)
 
     def test_get_index(self):
         """Ensure GET / returns 200 with search form and navigation tabs."""
@@ -44,6 +52,81 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         data = response.get_json()
         self.assertEqual(data.get("error"), "Not Found")
+
+    # -----------------------------------------------------------------------
+    # Web Form Submissions (CSRF disabled for isolated route tests)
+    # -----------------------------------------------------------------------
+
+    def test_web_form_nlp_submission(self):
+        """Ensure POST / with NLP query renders qualified schemes."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "nlp",
+                "details": "I am a 22-year-old student from Maharashtra, income 2 lakh, OBC category",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Qualified Schemes", response.data)
+        self.assertIn(b"Post Matric Scholarship for OBC Students", response.data)
+
+    def test_web_form_structured_submission(self):
+        """Ensure POST / with structured form fields evaluates and renders properly."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "2,50,000",
+                "category": "SC",
+                "student": "true",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Qualified Schemes", response.data)
+        self.assertIn(b"Post Matric Scholarship for SC Students", response.data)
+
+    def test_web_form_structured_with_missing_fields(self):
+        """Ensure POST / with blank structured inputs identifies missing fields."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "",
+                "income": "",
+                "category": "",
+                "student": "",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Incomplete Profile Details", response.data)
+
+    def test_web_form_structured_excessive_length_rejected(self):
+        """Ensure excessively long category or state strings in web form return 400."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "200000",
+                "category": "A" * 60,  # Exceeds 50 chars
+            },
+        )
+        self.assertEqual(response.status_code, 400)
 
     # -----------------------------------------------------------------------
     # JSON REST API (POST /api/recommend)
@@ -80,6 +163,18 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(data["citizen_profile"]["gender"], "FEMALE")
         self.assertGreater(data["total_eligible"], 0)
 
+    def test_api_recommend_structured_missing_fields(self):
+        """Ensure POST /api/recommend without essential fields populates missing_fields list."""
+        payload = {
+            "gender": "FEMALE",
+            "state": "Delhi",
+        }
+        response = self.client.post("/api/recommend", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertIn("age", data["missing_fields"])
+        self.assertIn("annual income", data["missing_fields"])
+
     def test_api_recommend_validation_error_over_age(self):
         """Ensure invalid field values (age > 120) return 400 Bad Request with details."""
         response = self.client.post(
@@ -112,6 +207,17 @@ class TestRoutesAndHardening(unittest.TestCase):
         data = response.get_json()
         self.assertEqual(data.get("error"), "Bad Request")
 
+    def test_api_recommend_malformed_json_body(self):
+        """Ensure invalid/malformed JSON string triggers 400 Bad Request."""
+        response = self.client.post(
+            "/api/recommend",
+            data="{ malformed json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Bad Request")
+
     # -----------------------------------------------------------------------
     # Form CSRF Protection & Query Length Validation
     # -----------------------------------------------------------------------
@@ -127,7 +233,6 @@ class TestRoutesAndHardening(unittest.TestCase):
 
     def test_query_length_limit_exceeded(self):
         """Ensure freeform query exceeding 1000 characters is rejected."""
-        # Disable CSRF for this specific unit check of length limit
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 

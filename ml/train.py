@@ -12,7 +12,6 @@ import json
 import logging
 import random
 from pathlib import Path
-from typing import Optional
 
 import joblib
 import numpy as np
@@ -30,7 +29,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from app.config import config
-from app.models import Scheme, UserProfile
+from app.models import UserProfile
 from app.services.eligibility import default_rule_engine, load_schemes
 from app.services.scoring import FEATURE_NAMES, extract_features
 
@@ -62,9 +61,20 @@ def generate_synthetic_citizens(n_samples: int = 200) -> list[UserProfile]:
     gender_weights = [0.49, 0.51]
 
     states = [
-        "Maharashtra", "Uttar Pradesh", "Bihar", "Tamil Nadu", "Delhi",
-        "Karnataka", "Gujarat", "Kerala", "Punjab", "West Bengal",
-        "Rajasthan", "Madhya Pradesh", "Assam", "Odisha",
+        "Maharashtra",
+        "Uttar Pradesh",
+        "Bihar",
+        "Tamil Nadu",
+        "Delhi",
+        "Karnataka",
+        "Gujarat",
+        "Kerala",
+        "Punjab",
+        "West Bengal",
+        "Rajasthan",
+        "Madhya Pradesh",
+        "Assam",
+        "Odisha",
     ]
 
     profiles: list[UserProfile] = []
@@ -111,9 +121,7 @@ def generate_synthetic_citizens(n_samples: int = 200) -> list[UserProfile]:
     return profiles
 
 
-def generate_dataset(
-    n_citizens: int = 160, noise_rate: float = 0.05
-) -> tuple[np.ndarray, np.ndarray, list[dict]]:
+def generate_dataset(n_citizens: int = 160, noise_rate: float = 0.05) -> tuple[np.ndarray, np.ndarray, list[dict]]:
     """Construct paired citizen-scheme interaction dataset with controlled noise.
 
     Args:
@@ -144,21 +152,23 @@ def generate_dataset(
                 label = 1 - label
 
             y_list.append(label)
-            audit_records.append({
-                "user_age": citizen.age,
-                "user_income": citizen.income,
-                "user_category": citizen.category,
-                "user_student": citizen.student,
-                "scheme_name": scheme.name,
-                "label": label,
-            })
+            audit_records.append(
+                {
+                    "user_age": citizen.age,
+                    "user_income": citizen.income,
+                    "user_category": citizen.category,
+                    "user_student": citizen.student,
+                    "scheme_name": scheme.name,
+                    "label": label,
+                }
+            )
 
     return np.array(X_list, dtype=np.float64), np.array(y_list, dtype=np.int32), audit_records
 
 
 def train_and_evaluate(
-    model_path: Optional[Path] = None,
-    metadata_path: Optional[Path] = None,
+    model_path: Path | None = None,
+    metadata_path: Path | None = None,
 ) -> dict:
     """Execute complete train-test pipeline and save artifacts to disk.
 
@@ -182,20 +192,23 @@ def train_and_evaluate(
     logger.info("Generated %d samples (%d positive, %d negative)", total_samples, positives, total_samples - positives)
 
     # 80/20 Stratified train-test split
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=SEED, stratify=y
-    )
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.20, random_state=SEED, stratify=y)
 
     logger.info("Training feature-scaled Logistic Regression on %d training rows...", len(y_train))
-    pipeline = Pipeline([
-        ("scaler", StandardScaler()),
-        ("classifier", LogisticRegression(
-            C=1.0,
-            max_iter=1000,
-            class_weight="balanced",
-            random_state=SEED,
-        )),
-    ])
+    pipeline = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "classifier",
+                LogisticRegression(
+                    C=1.0,
+                    max_iter=1000,
+                    class_weight="balanced",
+                    random_state=SEED,
+                ),
+            ),
+        ]
+    )
 
     pipeline.fit(X_train, y_train)
 

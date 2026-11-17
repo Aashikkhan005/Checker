@@ -10,7 +10,6 @@ from app.services.eligibility import (
     CategoryRule,
     GenderRule,
     IncomeRule,
-    RuleEngine,
     StateRule,
     StudentRule,
     evaluate_scheme,
@@ -39,6 +38,7 @@ def base_scheme() -> Scheme:
 # ---------------------------------------------------------------------------
 # 1. AgeRule Unit Tests
 # ---------------------------------------------------------------------------
+
 
 def test_age_rule_within_range(base_scheme):
     rule = AgeRule()
@@ -84,6 +84,7 @@ def test_age_rule_missing_user_age(base_scheme):
 # 2. IncomeRule Unit Tests
 # ---------------------------------------------------------------------------
 
+
 def test_income_rule_within_ceiling(base_scheme):
     rule = IncomeRule()
     user = UserProfile(age=20, income=500_000, student=True)
@@ -111,6 +112,7 @@ def test_income_rule_missing_user_income(base_scheme):
 # ---------------------------------------------------------------------------
 # 3. CategoryRule Unit Tests
 # ---------------------------------------------------------------------------
+
 
 def test_category_rule_all_allowed(base_scheme):
     rule = CategoryRule()
@@ -150,6 +152,7 @@ def test_category_rule_missing_user_category():
 # ---------------------------------------------------------------------------
 # 4. StudentRule Unit Tests (Critical Fix Verification)
 # ---------------------------------------------------------------------------
+
 
 def test_student_rule_general_scheme_does_not_reject_students():
     """CRITICAL: Schemes with student=False should NOT reject enrolled students."""
@@ -193,6 +196,7 @@ def test_student_rule_student_mandated_scheme(base_scheme):
 # 5. GenderRule Unit Tests
 # ---------------------------------------------------------------------------
 
+
 def test_gender_rule_female_only(base_scheme):
     rule = GenderRule()
 
@@ -220,6 +224,7 @@ def test_gender_rule_all_genders():
 # ---------------------------------------------------------------------------
 # 6. StateRule Unit Tests
 # ---------------------------------------------------------------------------
+
 
 def test_state_rule_all_states(base_scheme):
     rule = StateRule()
@@ -249,6 +254,7 @@ def test_state_rule_state_specific():
 # 7. Integration & Result Structure Tests
 # ---------------------------------------------------------------------------
 
+
 def test_evaluate_scheme_returns_matched_and_failed_reasons(base_scheme):
     user = UserProfile(age=20, income=200_000, student=True, gender="FEMALE")
     result = evaluate_scheme(user, base_scheme)
@@ -275,6 +281,7 @@ def test_evaluate_scheme_failure_reasons(base_scheme):
 # ---------------------------------------------------------------------------
 # 8. Pydantic Schema Validation Tests
 # ---------------------------------------------------------------------------
+
 
 def test_pydantic_valid_scheme():
     payload = {

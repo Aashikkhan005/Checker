@@ -185,3 +185,4 @@ Returns system diagnostics, model availability, and scheme catalog size.
   "schemes_catalog_count": 25
 }
 ```
+

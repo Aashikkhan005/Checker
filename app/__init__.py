@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Any, Optional
+from typing import Any
 
 from flask import Flask, jsonify, render_template, request
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from app.config import Config, config as default_config
+from app.config import Config
+from app.config import config as default_config
 
 # Global CSRF protector instance
 csrf = CSRFProtect()
@@ -86,7 +87,7 @@ def register_error_handlers(app: Flask) -> None:
         ), 500
 
 
-def create_app(cfg: Optional[Config] = None) -> Flask:
+def create_app(cfg: Config | None = None) -> Flask:
     """Create and configure a Flask application instance.
 
     Args:

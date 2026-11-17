@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, cast
 
 import joblib
 import numpy as np
@@ -59,10 +60,7 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     age_to_min_diff = (user_age - float(scheme.min_age)) / 50.0
 
     # 3. Normalized distance from maximum age
-    if scheme.max_age is not None:
-        age_to_max_diff = (float(scheme.max_age) - user_age) / 50.0
-    else:
-        age_to_max_diff = 1.0
+    age_to_max_diff = (float(scheme.max_age) - user_age) / 50.0 if scheme.max_age is not None else 1.0
 
     # 4. Income consumption ratio
     income_ratio = min(3.0, user_income / float(max(scheme.max_income, 1)))
@@ -87,9 +85,7 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     # 9. Gender quota alignment
     normalized_scheme_genders = [g.upper() for g in scheme.gender]
     user_gender = user.gender.upper() if user.gender else None
-    if "ALL" in normalized_scheme_genders:
-        gender_match = 1.0
-    elif user_gender and user_gender in normalized_scheme_genders:
+    if "ALL" in normalized_scheme_genders or user_gender and user_gender in normalized_scheme_genders:
         gender_match = 1.0
     else:
         gender_match = 0.0
@@ -97,9 +93,7 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     # 10. State domicile alignment
     normalized_scheme_states = [s.upper() for s in scheme.state]
     user_state = user.state.upper() if user.state else None
-    if "ALL" in normalized_scheme_states:
-        state_match = 1.0
-    elif user_state and user_state in normalized_scheme_states:
+    if "ALL" in normalized_scheme_states or user_state and user_state in normalized_scheme_states:
         state_match = 1.0
     else:
         state_match = 0.0
@@ -126,8 +120,8 @@ class SchemeScorer:
 
     def __init__(
         self,
-        model_path: Optional[Path] = None,
-        metadata_path: Optional[Path] = None,
+        model_path: Path | None = None,
+        metadata_path: Path | None = None,
     ) -> None:
         """Initialize scorer and load serialized pipeline and metadata from disk."""
         self.model_path = model_path or config.MODEL_PATH
@@ -135,7 +129,7 @@ class SchemeScorer:
         self.model = self._load_model()
         self.metadata = self._load_metadata()
 
-    def _load_model(self) -> Optional[object]:
+    def _load_model(self) -> object | None:
         """Safely load joblib trained model once at startup."""
         if not self.model_path.exists():
             # Check for legacy .pkl fallback if .joblib not yet trained
@@ -146,7 +140,7 @@ class SchemeScorer:
 
                     with pkl_fallback.open("rb") as f:
                         logger.info("Loaded legacy pickle model from %s", pkl_fallback)
-                        return pickle.load(f)
+                        return cast(object, pickle.load(f))
                 except Exception:
                     pass
 
@@ -156,7 +150,7 @@ class SchemeScorer:
         try:
             model = joblib.load(self.model_path)
             logger.info("Successfully loaded ML model from %s", self.model_path)
-            return model
+            return cast(object, model)
         except Exception as e:
             logger.warning("Failed to load model from %s (%s). Falling back to heuristic.", self.model_path, e)
             return None
@@ -166,7 +160,7 @@ class SchemeScorer:
         if self.metadata_path.exists():
             try:
                 with self.metadata_path.open("r", encoding="utf-8") as f:
-                    return json.load(f)
+                    return cast(dict[str, Any], json.load(f))
             except Exception as e:
                 logger.warning("Could not read model metadata: %s", e)
         return {"version": "0.0.0", "status": "heuristic_fallback"}
@@ -189,10 +183,7 @@ class SchemeScorer:
             category_score = 5.0
 
         # 3. Student / Domain alignment (up to 25 pts)
-        if scheme.student:
-            student_score = 25.0 if user.student else 0.0
-        else:
-            student_score = 20.0
+        student_score = (25.0 if user.student else 0.0) if scheme.student else 20.0
 
         total = income_score + category_score + student_score
         return round(float(np.clip(total, 5.0, 99.0)), 1)
@@ -217,9 +208,7 @@ class SchemeScorer:
 
         return self.compute_heuristic_score(user, scheme)
 
-    def score_results(
-        self, user: UserProfile, results: Sequence[EligibilityResult]
-    ) -> list[EligibilityResult]:
+    def score_results(self, user: UserProfile, results: Sequence[EligibilityResult]) -> list[EligibilityResult]:
         """Compute match score once for each scheme and sort descending.
 
         Args:

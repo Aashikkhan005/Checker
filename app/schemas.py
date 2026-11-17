@@ -6,7 +6,7 @@ metadata across government scheme definitions and external REST API payloads.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -19,7 +19,7 @@ class SchemeSchema(BaseModel):
     name: str = Field(..., min_length=2, description="Official title of the scheme")
     type: str = Field(..., min_length=2, description="Classification domain")
     min_age: int = Field(default=0, ge=0, le=120, description="Minimum age requirement")
-    max_age: Optional[int] = Field(default=None, ge=0, le=120, description="Upper age limit")
+    max_age: int | None = Field(default=None, ge=0, le=120, description="Upper age limit")
     max_income: int = Field(default=10_000_000, ge=0, description="Income ceiling in INR")
     category: list[str] = Field(default_factory=lambda: ["ALL"], description="Eligible categories")
     student: bool = Field(default=False, description="Strict requirement for student status")
@@ -31,7 +31,7 @@ class SchemeSchema(BaseModel):
 
     @field_validator("max_age")
     @classmethod
-    def validate_age_boundaries(cls, max_age: Optional[int], info) -> Optional[int]:
+    def validate_age_boundaries(cls, max_age: int | None, info) -> int | None:
         """Verify max_age is greater than or equal to min_age when both are present."""
         min_age = info.data.get("min_age", 0)
         if max_age is not None and max_age < min_age:
@@ -48,19 +48,21 @@ class RecommendationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Freeform natural language query
-    query: Optional[str] = Field(
+    query: str | None = Field(
         default=None,
         max_length=1000,
         description="Freeform citizen query in natural language (max 1000 characters)",
     )
 
     # Structured fields
-    age: Optional[int] = Field(default=None, ge=0, le=120, description="Candidate age in years")
-    income: Optional[int] = Field(default=None, ge=0, le=100_000_000, description="Household annual income in INR")
-    category: Optional[str] = Field(default=None, max_length=50, description="Reservation category (General, OBC, SC, ST, EWS, Minority)")
-    student: Optional[bool] = Field(default=None, description="Whether currently an enrolled student")
-    gender: Optional[str] = Field(default=None, max_length=20, description="Candidate gender (FEMALE, MALE, OTHER)")
-    state: Optional[str] = Field(default=None, max_length=50, description="State or Union Territory of residence")
+    age: int | None = Field(default=None, ge=0, le=120, description="Candidate age in years")
+    income: int | None = Field(default=None, ge=0, le=100_000_000, description="Household annual income in INR")
+    category: str | None = Field(
+        default=None, max_length=50, description="Reservation category (General, OBC, SC, ST, EWS, Minority)"
+    )
+    student: bool | None = Field(default=None, description="Whether currently an enrolled student")
+    gender: str | None = Field(default=None, max_length=20, description="Candidate gender (FEMALE, MALE, OTHER)")
+    state: str | None = Field(default=None, max_length=50, description="State or Union Territory of residence")
 
 
 class SchemeResultItem(BaseModel):

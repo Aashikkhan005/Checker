@@ -9,17 +9,14 @@ import pytest
 from app.services.parser import (
     parse_age,
     parse_category,
-    parse_gender,
     parse_income,
-    parse_state,
-    parse_student_status,
     parse_user_input,
 )
-
 
 # ---------------------------------------------------------------------------
 # Individual Component Unit Tests
 # ---------------------------------------------------------------------------
+
 
 def test_sc_does_not_match_inside_words():
     """Ensure 'sc' does not match inside 'scholarship', 'science', or 'scheme'."""
@@ -64,109 +61,195 @@ def test_age_representations():
 # 17 Tricky Integrated Query Scenarios
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "query, expected_age, expected_income, expected_student, expected_category, expected_gender, expected_state, expected_missing",
     [
         # 1. Classic case with clean entities
         (
             "I am 22 years old student, income 2 lakh, OBC",
-            22, 200_000, True, "OBC", None, None,
+            22,
+            200_000,
+            True,
+            "OBC",
+            None,
+            None,
             [],
         ),
         # 2. Scholarship word boundary check: 'scholarship' must NOT trigger SC
         (
             "Looking for PM scholarship for college student, age 20, income 2.5 lakh, General category",
-            20, 250_000, True, "GENERAL", None, None,
+            20,
+            250_000,
+            True,
+            "GENERAL",
+            None,
+            None,
             [],
         ),
         # 3. 'student' + 'studying' must NOT trigger ST category
         (
             "I am a 21 yrs old student studying engineering, income 200000",
-            21, 200_000, True, None, None, None,
+            21,
+            200_000,
+            True,
+            None,
+            None,
+            None,
             ["category (General, OBC, SC, ST, EWS, Minority)"],
         ),
         # 4. Currency format with Rs and commas + daughter gender
         (
             "Looking for schemes for my daughter, 19yo college student, income Rs 2,00,000, OBC",
-            19, 200_000, True, "OBC", "FEMALE", None,
+            19,
+            200_000,
+            True,
+            "OBC",
+            "FEMALE",
+            None,
             [],
         ),
         # 5. LPA format + hyphenated age + state abbreviation (UP)
         (
             "22-year-old boy from UP earning 3 LPA, OBC category",
-            22, 300_000, None, "OBC", "MALE", "Uttar Pradesh",
+            22,
+            300_000,
+            None,
+            "OBC",
+            "MALE",
+            "Uttar Pradesh",
             ["student status"],
         ),
         # 6. Negative student assertion ("not a student", "working professional") + 50k income
         (
             "I am 25 yrs old working professional, not a student, salary 50k, General category from Maharashtra",
-            25, 50_000, False, "GENERAL", None, "Maharashtra",
+            25,
+            50_000,
+            False,
+            "GENERAL",
+            None,
+            "Maharashtra",
             [],
         ),
         # 7. Valid ST candidate with student status (verifying word boundary handles real ST)
         (
             "Age 22, studying in Delhi, ST category, family income 2.5 lakh",
-            22, 250_000, True, "ST", None, "Delhi",
+            22,
+            250_000,
+            True,
+            "ST",
+            None,
+            "Delhi",
             [],
         ),
         # 8. Decimal lacs with EWS category
         (
             "Student studying for civil services, 24 years old, EWS category, income 1.8 lacs",
-            24, 180_000, True, "EWS", None, None,
+            24,
+            180_000,
+            True,
+            "EWS",
+            None,
+            None,
             [],
         ),
         # 9. Farmer negative student context with raw numbers and state
         (
             "Farmer from Punjab, age: 45, income 300000, not studying",
-            45, 300_000, False, None, None, "Punjab",
+            45,
+            300_000,
+            False,
+            None,
+            None,
+            "Punjab",
             ["category (General, OBC, SC, ST, EWS, Minority)"],
         ),
         # 10. Religious minority + girl + LPA
         (
             "Christian girl aged 21 years pursuing btech in Kerala, income 3.5 lpa",
-            21, 350_000, True, "Minority", "FEMALE", "Kerala",
+            21,
+            350_000,
+            True,
+            "Minority",
+            "FEMALE",
+            "Kerala",
             [],
         ),
         # 11. Undergraduate from Karnataka with missing category
         (
             "I am 20, college undergraduate from Karnataka with 200000 annual income",
-            20, 200_000, True, None, None, "Karnataka",
+            20,
+            200_000,
+            True,
+            None,
+            None,
+            "Karnataka",
             ["category (General, OBC, SC, ST, EWS, Minority)"],
         ),
         # 12. Employed & graduated + real SC candidate
         (
             "23 year old male graduated and employed, earning 4.5 lakh, SC category",
-            23, 450_000, False, "SC", "MALE", None,
+            23,
+            450_000,
+            False,
+            "SC",
+            "MALE",
+            None,
             [],
         ),
         # 13. Empty / completely uninformative query testing missing fields
         (
             "Hello sir please help me find government schemes",
-            None, None, None, None, None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
             ["age", "annual income", "student status", "category (General, OBC, SC, ST, EWS, Minority)"],
         ),
         # 14. Science word boundary check: 'science' must NOT trigger SC
         (
             "Studying science in Tamil Nadu, female, income 50 thousand, OBC",
-            None, 50_000, True, "OBC", "FEMALE", "Tamil Nadu",
+            None,
+            50_000,
+            True,
+            "OBC",
+            "FEMALE",
+            "Tamil Nadu",
             ["age"],
         ),
         # 15. Rupee symbol with commas and open category
         (
             "Age-28, income ₹2,50,000, open category from Bihar, non-student",
-            28, 250_000, False, "GENERAL", None, "Bihar",
+            28,
+            250_000,
+            False,
+            "GENERAL",
+            None,
+            "Bihar",
             [],
         ),
         # 16. State abbreviation (WB) + Muslim minority + k format
         (
             "I'm 19, student, 75k income, Muslim minority from WB",
-            19, 75_000, True, "Minority", None, "West Bengal",
+            19,
+            75_000,
+            True,
+            "Minority",
+            None,
+            "West Bengal",
             [],
         ),
         # 17. 'State government employee' must NOT trigger ST category from 'state'
         (
             "State government employee, aged 35, income 6 LPA, general quota",
-            35, 600_000, False, "GENERAL", None, None,
+            35,
+            600_000,
+            False,
+            "GENERAL",
+            None,
+            None,
             [],
         ),
     ],

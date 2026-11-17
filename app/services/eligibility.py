@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -286,7 +286,7 @@ class StateRule(EligibilityRule):
 class RuleEngine:
     """Configurable pipeline that evaluates multiple eligibility rules."""
 
-    def __init__(self, rules: Optional[list[EligibilityRule]] = None) -> None:
+    def __init__(self, rules: list[EligibilityRule] | None = None) -> None:
         """Initialize engine with an ordered list of rules."""
         self.rules: list[EligibilityRule] = rules or [
             AgeRule(),
@@ -330,7 +330,7 @@ class RuleEngine:
 default_rule_engine = RuleEngine()
 
 
-def load_schemes(data_path: Optional[Path] = None) -> list[Scheme]:
+def load_schemes(data_path: Path | None = None) -> list[Scheme]:
     """Load and validate government scheme definitions using Pydantic at startup.
 
     Args:
@@ -351,7 +351,7 @@ def load_schemes(data_path: Optional[Path] = None) -> list[Scheme]:
         try:
             raw_schemes = json.load(f)
         except json.JSONDecodeError as e:
-            raise ValueError(f"Malformed JSON in {path}: {e}")
+            raise ValueError(f"Malformed JSON in {path}: {e}") from e
 
     validated_schemes: list[Scheme] = []
     for idx, raw_item in enumerate(raw_schemes):
@@ -361,7 +361,7 @@ def load_schemes(data_path: Optional[Path] = None) -> list[Scheme]:
             validated_schemes.append(Scheme.from_dict(validated_item.model_dump()))
         except ValidationError as e:
             scheme_title = raw_item.get("name", f"Index #{idx}")
-            raise ValueError(f"Schema validation error in scheme '{scheme_title}': {e}")
+            raise ValueError(f"Schema validation error in scheme '{scheme_title}': {e}") from e
 
     return validated_schemes
 

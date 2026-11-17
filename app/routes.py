@@ -10,7 +10,7 @@ import datetime
 import logging
 from typing import Any
 
-from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, jsonify, render_template, request
 from pydantic import ValidationError
 
 from app import csrf
@@ -34,6 +34,7 @@ main_bp = Blueprint("main", __name__)
 # Health Probe
 # ---------------------------------------------------------------------------
 
+
 @main_bp.route("/health", methods=["GET"])
 def health_check() -> Any:
     """Service health and liveness probe.
@@ -47,19 +48,22 @@ def health_check() -> Any:
     except Exception:
         schemes_count = 0
 
-    return jsonify({
-        "status": "healthy",
-        "service": "scheme_finder",
-        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "model_loaded": default_scorer.model is not None,
-        "model_version": default_scorer.metadata.get("version", "1.0.0"),
-        "schemes_catalog_count": schemes_count,
-    }), 200
+    return jsonify(
+        {
+            "status": "healthy",
+            "service": "scheme_finder",
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "model_loaded": default_scorer.model is not None,
+            "model_version": default_scorer.metadata.get("version", "1.0.0"),
+            "schemes_catalog_count": schemes_count,
+        }
+    ), 200
 
 
 # ---------------------------------------------------------------------------
 # Server-Side HTML Rendering (Web Interface)
 # ---------------------------------------------------------------------------
+
 
 @main_bp.route("/", methods=["GET", "POST"])
 def index() -> str:
@@ -116,7 +120,11 @@ def index() -> str:
             age = int(age_raw) if (age_raw.isdigit() and 0 <= int(age_raw) <= 120) else None
             clean_income = income_raw.replace(",", "")
             income = int(clean_income) if (clean_income.isdigit() and 0 <= int(clean_income) <= 100_000_000) else None
-            student = True if student_raw in ("true", "yes", "1") else (False if student_raw in ("false", "no", "0") else None)
+            student = (
+                True
+                if student_raw in ("true", "yes", "1")
+                else (False if student_raw in ("false", "no", "0") else None)
+            )
             category = cat_raw if cat_raw and cat_raw != "ANY" else None
             gender = gender_raw if gender_raw and gender_raw != "ALL" else None
             state = state_raw if state_raw and state_raw != "All" else None
@@ -217,6 +225,7 @@ def index() -> str:
 # JSON REST API (POST /api/recommend)
 # ---------------------------------------------------------------------------
 
+
 @main_bp.route("/api/recommend", methods=["POST"])
 @csrf.exempt
 def api_recommend() -> Any:
@@ -254,11 +263,13 @@ def api_recommend() -> Any:
         req = RecommendationRequest.model_validate(raw_json)
     except ValidationError as e:
         logger.warning("API validation error: %s", e)
-        return jsonify({
-            "error": "Validation Error",
-            "message": "Invalid request parameters.",
-            "details": e.errors(),
-        }), 400
+        return jsonify(
+            {
+                "error": "Validation Error",
+                "message": "Invalid request parameters.",
+                "details": e.errors(),
+            }
+        ), 400
 
     # Determine whether request is NLP-driven or structured
     missing_fields: list[str] = []
@@ -297,7 +308,7 @@ def api_recommend() -> Any:
             official_url=r.scheme.official_url,
             required_documents=r.scheme.documents,
             matched_criteria=r.matched_reasons,
-        ).model_dump()
+        )
         for r in scored_eligible
     ]
 
@@ -308,7 +319,7 @@ def api_recommend() -> Any:
             official_url=r.scheme.official_url,
             disqualification_reasons=r.failed_reasons,
             matched_criteria=r.matched_reasons,
-        ).model_dump()
+        )
         for r in not_eligible_res
     ]
 
