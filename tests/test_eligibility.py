@@ -285,32 +285,88 @@ def test_evaluate_scheme_failure_reasons(base_scheme):
 
 def test_pydantic_valid_scheme():
     payload = {
+        "id": "pm-scholarship",
         "name": "PM Scholarship",
+        "short_description": "Scholarship scheme for higher education in technical programs.",
+        "benefits": "Tuition fee waiver and maintenance allowance.",
+        "ministry": "Ministry of Education",
+        "level": "central",
+        "state": None,
         "type": "Scholarship",
         "min_age": 18,
         "max_age": 25,
         "max_income": 250000,
-        "category": ["SC", "ST"],
-        "student": True,
-        "gender": ["ALL"],
-        "state": ["ALL"],
-        "documents": ["Aadhaar"],
-        "description": "Scholarship scheme for higher education.",
+        "categories": ["SC", "ST"],
+        "gender": None,
+        "student_required": True,
+        "documents": ["Aadhaar", "Marksheet"],
+        "application_steps": ["Register online", "Upload documents"],
         "official_url": "https://scholarships.gov.in",
+        "source_url": "https://www.education.gov.in",
+        "last_verified": "2026-11-15",
+        "status": "active",
     }
     validated = SchemeSchema.model_validate(payload)
     assert validated.name == "PM Scholarship"
     assert validated.min_age == 18
+    assert validated.official_url == "https://scholarships.gov.in"
+    assert validated.last_verified == "2026-11-15"
+
+
+def test_pydantic_fails_missing_official_url():
+    """Verify validation strictly fails if official_url is missing or empty."""
+    payload = {
+        "id": "scheme-test",
+        "name": "Test Scheme",
+        "short_description": "A valid scheme overview for testing.",
+        "benefits": "Financial benefit",
+        "ministry": "Ministry of Social Justice",
+        "level": "central",
+        "source_url": "https://example.gov.in",
+        "last_verified": "2026-11-15",
+    }
+    with pytest.raises(ValidationError) as exc_info:
+        SchemeSchema.model_validate(payload)
+    assert "official_url" in str(exc_info.value)
+
+
+def test_pydantic_fails_missing_last_verified():
+    """Verify validation strictly fails if last_verified is missing or invalid."""
+    payload = {
+        "id": "scheme-test",
+        "name": "Test Scheme",
+        "short_description": "A valid scheme overview for testing.",
+        "benefits": "Financial benefit",
+        "ministry": "Ministry of Social Justice",
+        "level": "central",
+        "official_url": "https://example.gov.in",
+        "source_url": "https://example.gov.in",
+    }
+    with pytest.raises(ValidationError) as exc_info:
+        SchemeSchema.model_validate(payload)
+    assert "last_verified" in str(exc_info.value)
+
+    # Also test invalid date format
+    payload["last_verified"] = "not-a-date"
+    with pytest.raises(ValidationError) as exc_info:
+        SchemeSchema.model_validate(payload)
+    assert "last_verified" in str(exc_info.value)
 
 
 def test_pydantic_rejects_max_age_less_than_min_age():
     payload = {
+        "id": "invalid-age",
         "name": "Invalid Age Scheme",
+        "short_description": "A valid long description for testing boundaries.",
+        "benefits": "Stipend",
+        "ministry": "Ministry of Youth",
+        "level": "central",
         "type": "General",
         "min_age": 30,
         "max_age": 20,  # Invalid: max_age < min_age
-        "description": "A valid long description for testing boundaries.",
         "official_url": "https://example.gov.in",
+        "source_url": "https://example.gov.in",
+        "last_verified": "2026-11-15",
     }
     with pytest.raises(ValidationError):
         SchemeSchema.model_validate(payload)
@@ -318,22 +374,69 @@ def test_pydantic_rejects_max_age_less_than_min_age():
 
 def test_pydantic_rejects_negative_income():
     payload = {
+        "id": "invalid-income",
         "name": "Invalid Income",
+        "short_description": "A valid long description for testing boundaries.",
+        "benefits": "Stipend",
+        "ministry": "Ministry of Finance",
+        "level": "central",
         "type": "General",
         "max_income": -500,
-        "description": "A valid long description for testing boundaries.",
         "official_url": "https://example.gov.in",
+        "source_url": "https://example.gov.in",
+        "last_verified": "2026-11-15",
     }
     with pytest.raises(ValidationError):
         SchemeSchema.model_validate(payload)
 
 
+def test_status_rule_active_and_closed():
+    from app.services.eligibility import StatusRule
+
+    rule = StatusRule()
+    active_scheme = Scheme(name="Active", status="active")
+    closed_scheme = Scheme(name="Closed", status="closed")
+    user = UserProfile(age=25)
+
+    assert rule.evaluate(user, active_scheme).passed is True
+    closed_res = rule.evaluate(user, closed_scheme)
+    assert closed_res.passed is False
+    assert "closed" in closed_res.message.lower()
+
+
+def test_null_rules_treatment_unrestricted():
+    """Verify that null criteria act as 'no restriction' and never invent thresholds."""
+    scheme_all_null = Scheme(
+        id="all-null",
+        name="Universal Scheme",
+        short_description="Universal scheme with no demographic or age bounds.",
+        min_age=None,
+        max_age=None,
+        max_income=None,
+        categories=["ALL"],
+        gender=None,
+        student_required=None,
+        level="central",
+        state=None,
+        status="active",
+    )
+    user = UserProfile(age=65, income=5_000_000, category="GENERAL", student=False, gender="MALE", state="Goa")
+    result = evaluate_scheme(user, scheme_all_null)
+    assert result.is_eligible is True
+    assert len(result.failed_reasons) == 0
+
+
 def test_load_all_production_schemes():
-    """Verify that all 25 real government schemes in data/schemes.json validate cleanly."""
+    """Verify that the 3 placeholder template schemes in data/schemes.json validate cleanly."""
     schemes = load_schemes()
-    assert len(schemes) >= 20
+    assert len(schemes) == 3
     for scheme in schemes:
+        assert len(scheme.id) > 0
         assert len(scheme.name) > 0
-        assert scheme.min_age >= 0
-        assert len(scheme.official_url) > 0
-        assert len(scheme.description) > 0
+        assert len(scheme.short_description) > 0
+        assert len(scheme.benefits) > 0
+        assert len(scheme.ministry) > 0
+        assert scheme.level in ("central", "state")
+        assert scheme.official_url.startswith("https://") or scheme.official_url.startswith("http://")
+        assert len(scheme.last_verified) == 10
+        assert scheme.status in ("active", "closed")

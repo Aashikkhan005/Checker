@@ -21,7 +21,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         data = response.get_json()
         self.assertEqual(data.get("status"), "healthy")
         self.assertTrue(data.get("model_loaded"))
-        self.assertGreater(data.get("schemes_catalog_count"), 20)
+        self.assertGreaterEqual(data.get("schemes_catalog_count"), 3)
 
     def test_health_check_catalog_failure_fallback(self):
         """Ensure /health gracefully reports 0 if schemes cannot be loaded."""
@@ -71,7 +71,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Post Matric Scholarship for OBC Students", response.data)
+        self.assertIn(b"Central Merit-cum-Means Scholarship Template", response.data)
 
     def test_web_form_structured_submission(self):
         """Ensure POST / with structured form fields evaluates and renders properly."""
@@ -92,7 +92,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Post Matric Scholarship for SC Students", response.data)
+        self.assertIn(b"Central Merit-cum-Means Scholarship Template", response.data)
 
     def test_web_form_structured_with_missing_fields(self):
         """Ensure POST / with blank structured inputs identifies missing fields."""

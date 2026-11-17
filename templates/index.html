@@ -182,19 +182,34 @@
                             <div>
                                 <h3 class="scheme-title">{{ s.name }}</h3>
                                 <span class="scheme-type-badge">{{ s.type }}</span>
+                                <span class="badge bg-light text-dark border ms-1">{{ s.ministry }}</span>
+                                <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level|capitalize }}{% if s.state %} ({{ s.state }}){% endif %}</span>
                             </div>
                             <span class="score-badge" title="Statistical fit and socio-economic priority score">
                                 Match Score: {{ s.score }}%
                             </span>
                         </div>
 
-                        <p class="scheme-description">
-                            <strong>Benefits & Scope:</strong> {{ s.description }}
+                        <p class="scheme-description mb-2">
+                            <strong>Overview:</strong> {{ s.description }}
                         </p>
 
-                        <div class="scheme-documents">
+                        {% if s.benefits %}
+                        <div class="mb-2 small">
+                            <strong>Official Entitlements & Benefits:</strong>
+                            <span class="text-success-emphasis fw-medium">{{ s.benefits }}</span>
+                        </div>
+                        {% endif %}
+
+                        <div class="scheme-documents mb-2">
                             <strong>Required Documents:</strong> {{ s.documents }}
                         </div>
+
+                        {% if s.application_steps %}
+                        <div class="mb-2 small text-muted">
+                            <strong>How to Apply:</strong> {{ s.application_steps|join(' → ') }}
+                        </div>
+                        {% endif %}
 
                         <div class="reasons-box-success mb-3">
                             <strong class="d-block mb-1">Satisfied Eligibility Criteria:</strong>
@@ -205,14 +220,20 @@
                             </ul>
                         </div>
 
-                        {% if s.official_url %}
-                        <div class="text-end">
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                            <small class="text-muted">
+                                Verified: <strong>{{ s.last_verified }}</strong>
+                                {% if s.source_url %}
+                                | <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
+                                {% endif %}
+                            </small>
+                            {% if s.official_url %}
                             <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
                                aria-label="Apply or visit official site for {{ s.name }}">
                                 Apply / Official Portal ↗
                             </a>
+                            {% endif %}
                         </div>
-                        {% endif %}
                     </article>
                     {% endfor %}
 
@@ -234,7 +255,7 @@
                     <div class="empty-state-icon">🔍</div>
                     <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>
                     <p class="text-secondary max-w-lg mx-auto mb-3">
-                        Based on statutory criteria, none of the 25 central schemes currently match the evaluated profile.
+                        Based on statutory criteria, none of the government schemes in the catalog currently match the evaluated profile.
                         Try verifying your age bounds or adjusting income thresholds in the search form above.
                     </p>
                     <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.scrollTo({top: 0, behavior: 'smooth'});">

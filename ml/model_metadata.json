@@ -1,14 +1,14 @@
 {
   "model_name": "SchemeMatchConfidenceRanker",
   "version": "1.0.0",
-  "training_date": "2026-11-17T07:04:07.222608+00:00",
+  "training_date": "2026-11-17T08:14:38.331639+00:00",
   "algorithm": "LogisticRegression (with StandardScaler)",
   "dataset": {
     "type": "synthetic_procedural",
     "noise_rate": 0.05,
-    "total_samples": 4000,
-    "train_samples": 3200,
-    "test_samples": 800
+    "total_samples": 480,
+    "train_samples": 384,
+    "test_samples": 96
   },
   "features": [
     "age_norm",
@@ -23,16 +23,16 @@
     "state_match"
   ],
   "metrics": {
-    "accuracy": 0.8,
-    "precision": 0.6988,
-    "recall": 0.8923,
-    "f1_score": 0.7838,
-    "roc_auc": 0.8712,
+    "accuracy": 0.8854,
+    "precision": 0.6667,
+    "recall": 0.8421,
+    "f1_score": 0.7442,
+    "roc_auc": 0.8763,
     "confusion_matrix": {
-      "true_negatives": 350,
-      "false_positives": 125,
-      "false_negatives": 35,
-      "true_positives": 290
+      "true_negatives": 69,
+      "false_positives": 8,
+      "false_negatives": 3,
+      "true_positives": 16
     }
   }
 }

@@ -29,3 +29,4 @@ repos:
           - Flask>=3.0.0
         args: [--ignore-missing-imports]
         exclude: ^(tests/|ml/)
+

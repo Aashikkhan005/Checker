@@ -45,3 +45,4 @@ jobs:
           SECRET_KEY: test-ci-secret-key-for-workflow-runs
         run: |
           pytest --cov=app --cov-report=term-missing --cov-fail-under=80
+

@@ -1,9 +1,10 @@
 """Data-driven rule engine for citizen scheme eligibility evaluation.
 
 Replaces monolithic conditional statements with modular, decoupled rule evaluators.
-Each rule verifies a discrete eligibility constraint (Age, Income, Category,
+Each rule verifies a discrete eligibility constraint (Status, Age, Income, Category,
 Student Status, Gender, and State Domicile) and returns explicit matching or
-failure justifications.
+failure justifications. Correctly treats null (None) values as 'no restriction'
+without inventing default thresholds.
 """
 
 from __future__ import annotations
@@ -59,22 +60,58 @@ class EligibilityRule(ABC):
         pass
 
 
+class StatusRule(EligibilityRule):
+    """Verifies that the scheme is currently active."""
+
+    @property
+    def name(self) -> str:
+        return "Program Status"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        if scheme.status == "closed":
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message="Scheme is currently closed / inactive for applications",
+            )
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message="Scheme is active for public enrollment",
+        )
+
+
 class AgeRule(EligibilityRule):
-    """Verifies that applicant age falls within [min_age, max_age]."""
+    """Verifies that applicant age falls within [min_age, max_age], treating null as unrestricted."""
 
     @property
     def name(self) -> str:
         return "Age Constraint"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        # If neither min nor max age is officially stated, there is no restriction
+        if scheme.min_age is None and scheme.max_age is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="No age restriction officially specified",
+            )
+
         if user.age is None:
+            req_str = ""
+            if scheme.min_age is not None and scheme.max_age is not None:
+                req_str = f"{scheme.min_age} to {scheme.max_age} years"
+            elif scheme.min_age is not None:
+                req_str = f"min {scheme.min_age} years"
+            else:
+                req_str = f"max {scheme.max_age} years"
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
-                message=f"Age not provided (scheme requires min {scheme.min_age} years)",
+                message=f"Age not provided (scheme requires {req_str})",
             )
 
-        if user.age < scheme.min_age:
+        if scheme.min_age is not None and user.age < scheme.min_age:
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
@@ -88,22 +125,29 @@ class AgeRule(EligibilityRule):
                 message=f"Age {user.age} exceeds maximum limit of {scheme.max_age} years",
             )
 
-        max_age_str = f" to {scheme.max_age}" if scheme.max_age is not None else "+"
         return RuleEvaluation(
             rule_name=self.name,
             passed=True,
-            message=f"Age {user.age} satisfies age requirement ({scheme.min_age}{max_age_str} years)",
+            message=f"Age {user.age} satisfies age requirement",
         )
 
 
 class IncomeRule(EligibilityRule):
-    """Verifies that household income does not exceed max_income."""
+    """Verifies that household income does not exceed max_income, treating null as unrestricted."""
 
     @property
     def name(self) -> str:
         return "Income Ceiling"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        # If max_income is null, no income ceiling exists officially
+        if scheme.max_income is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="No income ceiling officially specified (open to all income brackets)",
+            )
+
         if user.income is None:
             return RuleEvaluation(
                 rule_name=self.name,
@@ -126,16 +170,16 @@ class IncomeRule(EligibilityRule):
 
 
 class CategoryRule(EligibilityRule):
-    """Verifies demographic / reservation quota alignment."""
+    """Verifies demographic / reservation quota alignment, treating null/ALL as unrestricted."""
 
     @property
     def name(self) -> str:
         return "Category Quota"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
-        normalized_scheme_cats = [c.upper() for c in scheme.category]
+        normalized_scheme_cats = [c.upper() for c in (scheme.categories or ["ALL"])]
 
-        if "ALL" in normalized_scheme_cats:
+        if not normalized_scheme_cats or "ALL" in normalized_scheme_cats:
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=True,
@@ -143,7 +187,7 @@ class CategoryRule(EligibilityRule):
             )
 
         if user.category is None:
-            eligible_str = ", ".join(scheme.category)
+            eligible_str = ", ".join(scheme.categories)
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
@@ -151,7 +195,7 @@ class CategoryRule(EligibilityRule):
             )
 
         if user.category.upper() not in normalized_scheme_cats:
-            eligible_str = ", ".join(scheme.category)
+            eligible_str = ", ".join(scheme.categories)
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
@@ -166,22 +210,33 @@ class CategoryRule(EligibilityRule):
 
 
 class StudentRule(EligibilityRule):
-    """Verifies student status without penalizing students for general schemes."""
+    """Verifies student status without penalizing students for non-student schemes.
+
+    Treats student_required=None as 'not specified' / unrestricted.
+    """
 
     @property
     def name(self) -> str:
         return "Student Status"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
-        # If the scheme does not mandate student status, ANYONE (student or not) is eligible
-        if not scheme.student:
+        # null means not specified -> no restriction
+        if scheme.student_required is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="No student status restriction officially specified",
+            )
+
+        # false means student status is not required -> open to students and non-students alike
+        if scheme.student_required is False:
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=True,
                 message="Open to general citizens (enrolled student status not required)",
             )
 
-        # Scheme strictly requires enrolled student status
+        # true strictly requires enrolled student status
         if user.student is None:
             return RuleEvaluation(
                 rule_name=self.name,
@@ -204,15 +259,21 @@ class StudentRule(EligibilityRule):
 
 
 class GenderRule(EligibilityRule):
-    """Verifies gender eligibility quota."""
+    """Verifies gender eligibility quota, treating null/ALL as unrestricted."""
 
     @property
     def name(self) -> str:
         return "Gender Quota"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
-        normalized_scheme_genders = [g.upper() for g in scheme.gender]
+        if scheme.gender is None or not scheme.gender:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="No gender restriction officially specified (open to all genders)",
+            )
 
+        normalized_scheme_genders = [g.upper() for g in scheme.gender]
         if "ALL" in normalized_scheme_genders:
             return RuleEvaluation(
                 rule_name=self.name,
@@ -244,36 +305,33 @@ class GenderRule(EligibilityRule):
 
 
 class StateRule(EligibilityRule):
-    """Verifies regional state/UT domicile requirement."""
+    """Verifies regional state/UT domicile requirement, treating central/null as unrestricted."""
 
     @property
     def name(self) -> str:
         return "State Domicile"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
-        normalized_scheme_states = [s.upper() for s in scheme.state]
-
-        if "ALL" in normalized_scheme_states:
+        # Central schemes or schemes with state=null apply nationally
+        if scheme.level == "central" or scheme.state is None or scheme.state.upper() == "ALL":
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=True,
-                message="Applicable across all Indian States & UTs",
+                message="Applicable across all Indian States & UTs (Central Program)",
             )
 
         if user.state is None:
-            eligible_states = ", ".join(scheme.state)
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
-                message=f"State not specified (scheme is restricted to: {eligible_states})",
+                message=f"State not specified (scheme is restricted to residents of {scheme.state})",
             )
 
-        if user.state.upper() not in normalized_scheme_states:
-            eligible_states = ", ".join(scheme.state)
+        if user.state.upper() != scheme.state.upper():
             return RuleEvaluation(
                 rule_name=self.name,
                 passed=False,
-                message=f"State '{user.state}' is outside scheme coverage area ({eligible_states})",
+                message=f"State '{user.state}' is outside scheme coverage area ({scheme.state})",
             )
 
         return RuleEvaluation(
@@ -289,6 +347,7 @@ class RuleEngine:
     def __init__(self, rules: list[EligibilityRule] | None = None) -> None:
         """Initialize engine with an ordered list of rules."""
         self.rules: list[EligibilityRule] = rules or [
+            StatusRule(),
             AgeRule(),
             IncomeRule(),
             CategoryRule(),

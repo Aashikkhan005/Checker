@@ -183,11 +183,19 @@ def index() -> str:
 
         eligible_view = [
             {
+                "id": r.scheme.id,
                 "name": r.scheme.name,
-                "type": r.scheme.scheme_type,
-                "description": r.scheme.description,
+                "type": r.scheme.type,
+                "description": r.scheme.short_description,
+                "benefits": r.scheme.benefits,
+                "ministry": r.scheme.ministry,
+                "level": r.scheme.level,
+                "state": r.scheme.state,
                 "official_url": r.scheme.official_url,
+                "source_url": r.scheme.source_url,
+                "last_verified": r.scheme.last_verified,
                 "documents": ", ".join(r.scheme.documents),
+                "application_steps": r.scheme.application_steps,
                 "score": r.score,
                 "matched_reasons": r.matched_reasons,
             }
@@ -196,10 +204,17 @@ def index() -> str:
 
         not_eligible_view = [
             {
+                "id": r.scheme.id,
                 "name": r.scheme.name,
-                "type": r.scheme.scheme_type,
-                "description": r.scheme.description,
+                "type": r.scheme.type,
+                "description": r.scheme.short_description,
+                "benefits": r.scheme.benefits,
+                "ministry": r.scheme.ministry,
+                "level": r.scheme.level,
+                "state": r.scheme.state,
                 "official_url": r.scheme.official_url,
+                "source_url": r.scheme.source_url,
+                "last_verified": r.scheme.last_verified,
                 "documents": ", ".join(r.scheme.documents),
                 "reasons": r.failed_reasons,
                 "failed_reasons": r.failed_reasons,
@@ -301,12 +316,20 @@ def api_recommend() -> Any:
 
     eligible_items = [
         SchemeResultItem(
+            id=r.scheme.id,
             name=r.scheme.name,
-            type=r.scheme.scheme_type,
+            type=r.scheme.type,
             score=r.score,
-            description=r.scheme.description,
+            description=r.scheme.short_description,
+            benefits=r.scheme.benefits,
+            ministry=r.scheme.ministry,
+            level=r.scheme.level,
+            state=r.scheme.state,
             official_url=r.scheme.official_url,
+            source_url=r.scheme.source_url,
+            last_verified=r.scheme.last_verified,
             required_documents=r.scheme.documents,
+            application_steps=r.scheme.application_steps,
             matched_criteria=r.matched_reasons,
         )
         for r in scored_eligible
@@ -314,8 +337,9 @@ def api_recommend() -> Any:
 
     ineligible_items = [
         IneligibleSchemeItem(
+            id=r.scheme.id,
             name=r.scheme.name,
-            type=r.scheme.scheme_type,
+            type=r.scheme.type,
             official_url=r.scheme.official_url,
             disqualification_reasons=r.failed_reasons,
             matched_criteria=r.matched_reasons,

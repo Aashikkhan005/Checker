@@ -49,28 +49,34 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
     Returns:
         1D numpy array of shape (10,) with float values.
     """
-    user_age = float(user.age) if user.age is not None else float(scheme.min_age)
-    user_income = float(user.income) if user.income is not None else float(scheme.max_income)
+    default_age = float(scheme.min_age) if scheme.min_age is not None else 25.0
+    user_age = float(user.age) if user.age is not None else default_age
+
+    default_income = float(scheme.max_income) if scheme.max_income is not None else 250_000.0
+    user_income = float(user.income) if user.income is not None else default_income
     user_student = float(1.0 if user.student else 0.0)
 
     # 1. Normalized age
     age_norm = user_age / 100.0
 
     # 2. Normalized distance from minimum age
-    age_to_min_diff = (user_age - float(scheme.min_age)) / 50.0
+    age_to_min_diff = (user_age - float(scheme.min_age)) / 50.0 if scheme.min_age is not None else 0.0
 
     # 3. Normalized distance from maximum age
     age_to_max_diff = (float(scheme.max_age) - user_age) / 50.0 if scheme.max_age is not None else 1.0
 
-    # 4. Income consumption ratio
-    income_ratio = min(3.0, user_income / float(max(scheme.max_income, 1)))
-
-    # 5. Income headroom
-    headroom = max(0.0, float(scheme.max_income) - user_income)
-    income_headroom_norm = min(5.0, headroom / 500_000.0)
+    # 4 & 5. Income consumption ratio and headroom
+    if scheme.max_income is not None:
+        income_ratio = min(3.0, user_income / float(max(scheme.max_income, 1)))
+        headroom = max(0.0, float(scheme.max_income) - user_income)
+        income_headroom_norm = min(5.0, headroom / 500_000.0)
+    else:
+        income_ratio = 0.0
+        income_headroom_norm = 1.0
 
     # 6. Category quota alignment
-    normalized_scheme_cats = [c.upper() for c in scheme.category]
+    cats = scheme.categories if hasattr(scheme, "categories") and scheme.categories else scheme.category
+    normalized_scheme_cats = [c.upper() for c in (cats or ["ALL"])]
     user_category = user.category.upper() if user.category else "GENERAL"
     if user_category in normalized_scheme_cats and "ALL" not in normalized_scheme_cats:
         category_targeted = 1.0
@@ -80,23 +86,26 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
         category_targeted = 0.0
 
     # 7 & 8. Student requirements
-    student_required = 1.0 if scheme.student else 0.0
+    is_stud_req = scheme.student_required is True if hasattr(scheme, "student_required") else scheme.student
+    student_required = 1.0 if is_stud_req else 0.0
 
     # 9. Gender quota alignment
-    normalized_scheme_genders = [g.upper() for g in scheme.gender]
-    user_gender = user.gender.upper() if user.gender else None
-    if "ALL" in normalized_scheme_genders or user_gender and user_gender in normalized_scheme_genders:
-        gender_match = 1.0
+    if scheme.gender:
+        normalized_scheme_genders = [g.upper() for g in scheme.gender]
+        user_gender = user.gender.upper() if user.gender else None
+        if "ALL" in normalized_scheme_genders or (user_gender and user_gender in normalized_scheme_genders):
+            gender_match = 1.0
+        else:
+            gender_match = 0.0
     else:
-        gender_match = 0.0
+        gender_match = 1.0
 
     # 10. State domicile alignment
-    normalized_scheme_states = [s.upper() for s in scheme.state]
-    user_state = user.state.upper() if user.state else None
-    if "ALL" in normalized_scheme_states or user_state and user_state in normalized_scheme_states:
+    if scheme.level == "central" or not scheme.state or scheme.state.upper() == "ALL":
         state_match = 1.0
     else:
-        state_match = 0.0
+        user_state = user.state.upper() if user.state else None
+        state_match = 1.0 if (user_state and user_state == scheme.state.upper()) else 0.0
 
     return np.array(
         [
@@ -167,23 +176,30 @@ class SchemeScorer:
 
     def compute_heuristic_score(self, user: UserProfile, scheme: Scheme) -> float:
         """Compute transparent fallback ranking score (0-100%)."""
-        user_income = float(user.income) if user.income is not None else float(scheme.max_income)
+        default_income = float(scheme.max_income) if scheme.max_income is not None else 250_000.0
+        user_income = float(user.income) if user.income is not None else default_income
         user_category = user.category.upper() if user.category else "GENERAL"
 
         # 1. Need-based income component (up to 45 pts)
-        headroom_ratio = max(0.0, 1.0 - (user_income / float(max(scheme.max_income, 1))))
-        income_score = headroom_ratio * 45.0
+        if scheme.max_income is not None:
+            headroom_ratio = max(0.0, 1.0 - (user_income / float(max(scheme.max_income, 1))))
+            income_score = headroom_ratio * 45.0
+        else:
+            income_score = 40.0
 
         # 2. Category prioritization (up to 30 pts)
-        if user_category in scheme.category and "ALL" not in scheme.category:
+        cats = scheme.categories if hasattr(scheme, "categories") and scheme.categories else scheme.category
+        normalized_scheme_cats = [c.upper() for c in (cats or ["ALL"])]
+        if user_category in normalized_scheme_cats and "ALL" not in normalized_scheme_cats:
             category_score = 30.0
-        elif "ALL" in scheme.category:
+        elif "ALL" in normalized_scheme_cats:
             category_score = 20.0
         else:
             category_score = 5.0
 
         # 3. Student / Domain alignment (up to 25 pts)
-        student_score = (25.0 if user.student else 0.0) if scheme.student else 20.0
+        is_stud_req = scheme.student_required is True if hasattr(scheme, "student_required") else scheme.student
+        student_score = (25.0 if user.student else 0.0) if is_stud_req else 20.0
 
         total = income_score + category_score + student_score
         return round(float(np.clip(total, 5.0, 99.0)), 1)
