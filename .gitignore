@@ -64,3 +64,5 @@ htmlcov/
 *.joblib
 *.onnx
 
+data/raw/
+data/schemes_old.json
