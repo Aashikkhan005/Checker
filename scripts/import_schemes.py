@@ -3,6 +3,7 @@
 Usage:
 python3 scripts/import_schemes.py --input data/raw/myscheme.csv --output data/schemes.json [--dry-run]
 """
+
 import argparse
 import ast
 import html
@@ -28,7 +29,7 @@ def to_list(v):
         out = ast.literal_eval(s)
         return list(out) if isinstance(out, (list, tuple)) else [str(out)]
     except Exception:
-        return [x.strip().strip('"\'') for x in s.strip("[]").split(",") if x.strip()]
+        return [x.strip().strip("\"'") for x in s.strip("[]").split(",") if x.strip()]
 
 
 def to_int(v):
@@ -72,9 +73,13 @@ def convert(row):
     castes = to_list(row.get("eligibility_caste"))
     text = clean(row.get("eligibility_text"))
     has_rule = (
-        age_min is not None or age_max is not None or income is not None
-        or bool(castes) or gender != "all"
-        or to_bool(row.get("eligibility_disability")) or to_bool(row.get("eligibility_bpl"))
+        age_min is not None
+        or age_max is not None
+        or income is not None
+        or bool(castes)
+        or gender != "all"
+        or to_bool(row.get("eligibility_disability"))
+        or to_bool(row.get("eligibility_bpl"))
     )
     return {
         "id": clean(row.get("slug")),
@@ -127,9 +132,11 @@ def main():
         seen.add(s["official_url"])
         schemes.append(s)
 
-    print(f"Rows read: {len(df)} | imported: {len(schemes)} | "
-          f"with at least one parsed rule: {sum(s['has_parsed_rule'] for s in schemes)} | "
-          f"needs review: {sum(s['needs_review'] for s in schemes)}")
+    print(
+        f"Rows read: {len(df)} | imported: {len(schemes)} | "
+        f"with at least one parsed rule: {sum(s['has_parsed_rule'] for s in schemes)} | "
+        f"needs review: {sum(s['needs_review'] for s in schemes)}"
+    )
 
     if not a.dry_run:
         with open(a.output, "w", encoding="utf-8") as f:

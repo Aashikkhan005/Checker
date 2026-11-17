@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app import csrf
 from app.config import config
-from app.models import UserProfile
+from app.models import EligibilityResult, UserProfile
 from app.schemas import (
     IneligibleSchemeItem,
     RecommendationRequest,
@@ -73,6 +73,8 @@ def index() -> str:
         Rendered HTML template.
     """
     eligible_view: list[dict[str, Any]] = []
+    likely_view: list[dict[str, Any]] = []
+    possible_view: list[dict[str, Any]] = []
     not_eligible_view: list[dict[str, Any]] = []
     user_query: str = ""
     parsed_profile: dict[str, Any] | None = None
@@ -169,62 +171,57 @@ def index() -> str:
 
         # Load and evaluate schemes
         schemes = load_schemes()
-        eligible_res, not_eligible_res = evaluate_all(user, schemes)
-        scored_eligible = default_scorer.score_results(user, eligible_res)
+        likely_res, possible_res, not_eligible_res = evaluate_all(user, schemes)
+        scored_likely = default_scorer.score_results(user, likely_res)
+        scored_possible = default_scorer.score_results(user, possible_res)
 
         logger.info(
-            "Evaluation complete: %d qualified, %d disqualified for user (age=%s, inc=%s, cat=%s)",
-            len(scored_eligible),
+            "Evaluation complete: %d likely eligible, %d possible, %d disqualified for user (age=%s, inc=%s, cat=%s)",
+            len(scored_likely),
+            len(scored_possible),
             len(not_eligible_res),
             user.age,
             user.income,
             user.category,
         )
 
-        eligible_view = [
-            {
+        def to_view_item(r: EligibilityResult) -> dict[str, Any]:
+            return {
                 "id": r.scheme.id,
                 "name": r.scheme.name,
                 "type": r.scheme.type,
-                "description": r.scheme.short_description,
+                "status": r.status,
+                "description": r.scheme.description,
                 "benefits": r.scheme.benefits,
                 "ministry": r.scheme.ministry,
+                "department": r.scheme.department,
+                "level_or_state": r.scheme.level_or_state,
                 "level": r.scheme.level,
                 "state": r.scheme.state,
                 "official_url": r.scheme.official_url,
-                "source_url": r.scheme.source_url,
+                "apply_url": r.scheme.apply_url,
+                "source_url": r.scheme.apply_url or r.scheme.official_url,
                 "last_verified": r.scheme.last_verified,
-                "documents": ", ".join(r.scheme.documents),
+                "documents": r.scheme.documents,
+                "documents_list": r.scheme.documents_list,
+                "application_process": r.scheme.application_process,
                 "application_steps": r.scheme.application_steps,
                 "score": r.score,
                 "matched_reasons": r.matched_reasons,
-            }
-            for r in scored_eligible
-        ]
-
-        not_eligible_view = [
-            {
-                "id": r.scheme.id,
-                "name": r.scheme.name,
-                "type": r.scheme.type,
-                "description": r.scheme.short_description,
-                "benefits": r.scheme.benefits,
-                "ministry": r.scheme.ministry,
-                "level": r.scheme.level,
-                "state": r.scheme.state,
-                "official_url": r.scheme.official_url,
-                "source_url": r.scheme.source_url,
-                "last_verified": r.scheme.last_verified,
-                "documents": ", ".join(r.scheme.documents),
-                "reasons": r.failed_reasons,
                 "failed_reasons": r.failed_reasons,
-                "matched_reasons": r.matched_reasons,
+                "unknown_reasons": r.unknown_reasons,
+                "reasons": r.failed_reasons if not r.is_eligible else r.matched_reasons,
             }
-            for r in not_eligible_res
-        ]
+
+        likely_view = [to_view_item(r) for r in scored_likely]
+        possible_view = [to_view_item(r) for r in scored_possible]
+        eligible_view = likely_view + possible_view
+        not_eligible_view = [to_view_item(r) for r in not_eligible_res]
 
     return render_template(
         "index.html",
+        likely_eligible=likely_view,
+        possible=possible_view,
         eligible=eligible_view,
         not_eligible=not_eligible_view,
         user_query=user_query,
@@ -311,29 +308,36 @@ def api_recommend() -> Any:
 
     # Evaluate schemes
     schemes = load_schemes()
-    eligible_res, not_eligible_res = evaluate_all(user, schemes)
-    scored_eligible = default_scorer.score_results(user, eligible_res)
+    likely_res, possible_res, not_eligible_res = evaluate_all(user, schemes)
+    scored_likely = default_scorer.score_results(user, likely_res)
+    scored_possible = default_scorer.score_results(user, possible_res)
 
-    eligible_items = [
-        SchemeResultItem(
+    def to_api_result(r: EligibilityResult) -> SchemeResultItem:
+        return SchemeResultItem(
             id=r.scheme.id,
             name=r.scheme.name,
             type=r.scheme.type,
             score=r.score,
-            description=r.scheme.short_description,
+            status=r.status,
+            description=r.scheme.description,
             benefits=r.scheme.benefits,
             ministry=r.scheme.ministry,
-            level=r.scheme.level,
-            state=r.scheme.state,
+            department=r.scheme.department,
+            level_or_state=r.scheme.level_or_state,
             official_url=r.scheme.official_url,
-            source_url=r.scheme.source_url,
+            apply_url=r.scheme.apply_url,
+            source=r.scheme.source,
             last_verified=r.scheme.last_verified,
-            required_documents=r.scheme.documents,
-            application_steps=r.scheme.application_steps,
+            documents=r.scheme.documents,
+            required_documents=r.scheme.documents_list,
+            application_process=r.scheme.application_process,
             matched_criteria=r.matched_reasons,
+            unknown_criteria=r.unknown_reasons,
         )
-        for r in scored_eligible
-    ]
+
+    likely_items = [to_api_result(r) for r in scored_likely]
+    possible_items = [to_api_result(r) for r in scored_possible]
+    eligible_items = likely_items + possible_items
 
     ineligible_items = [
         IneligibleSchemeItem(
@@ -360,6 +364,10 @@ def api_recommend() -> Any:
         missing_fields=missing_fields,
         total_eligible=len(eligible_items),
         total_ineligible=len(ineligible_items),
+        likely_eligible_count=len(likely_items),
+        possible_count=len(possible_items),
+        likely_eligible=likely_items,
+        possible=possible_items,
         eligible_schemes=eligible_items,
         ineligible_schemes=ineligible_items,
     )

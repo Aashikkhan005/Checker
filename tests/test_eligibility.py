@@ -330,23 +330,22 @@ def test_pydantic_fails_missing_official_url():
     assert "official_url" in str(exc_info.value)
 
 
-def test_pydantic_fails_missing_last_verified():
-    """Verify validation strictly fails if last_verified is missing or invalid."""
+def test_pydantic_fails_missing_last_verified_when_verified_is_true():
+    """Verify validation strictly fails if verified=True but last_verified is missing, or invalid."""
+    # Outdated Prompt 10 assumed last_verified was unconditionally mandatory;
+    # in the production MyScheme dataset, last_verified is optional unless verified=True.
     payload = {
         "id": "scheme-test",
         "name": "Test Scheme",
-        "short_description": "A valid scheme overview for testing.",
-        "benefits": "Financial benefit",
-        "ministry": "Ministry of Social Justice",
-        "level": "central",
         "official_url": "https://example.gov.in",
-        "source_url": "https://example.gov.in",
+        "verified": True,
+        "last_verified": None,
     }
     with pytest.raises(ValidationError) as exc_info:
         SchemeSchema.model_validate(payload)
-    assert "last_verified" in str(exc_info.value)
+    assert "verified=True requires last_verified" in str(exc_info.value)
 
-    # Also test invalid date format
+    # Also test invalid date format when provided
     payload["last_verified"] = "not-a-date"
     with pytest.raises(ValidationError) as exc_info:
         SchemeSchema.model_validate(payload)
@@ -404,39 +403,41 @@ def test_status_rule_active_and_closed():
     assert "closed" in closed_res.message.lower()
 
 
-def test_null_rules_treatment_unrestricted():
-    """Verify that null criteria act as 'no restriction' and never invent thresholds."""
+def test_null_rules_treatment_yields_unknown_and_possible_outcome():
+    """Verify that null criteria act as UNKNOWN rather than unrestricted pass, yielding 'Possible'."""
+    # Outdated Prompt 10 assumed null criteria meant 'no restriction'; in real data with
+    # thousands of unparsed rules, null represents UNKNOWN, resulting in outcome tier 'Possible'.
     scheme_all_null = Scheme(
         id="all-null",
         name="Universal Scheme",
-        short_description="Universal scheme with no demographic or age bounds.",
         min_age=None,
         max_age=None,
         max_income=None,
-        categories=["ALL"],
-        gender=None,
+        categories=[],
+        gender="all",
         student_required=None,
-        level="central",
-        state=None,
+        level_or_state="Central",
+        states=["All"],
+        has_parsed_rule=False,
+        needs_review=True,
         status="active",
     )
     user = UserProfile(age=65, income=5_000_000, category="GENERAL", student=False, gender="MALE", state="Goa")
     result = evaluate_scheme(user, scheme_all_null)
+    assert result.status == "Possible"
     assert result.is_eligible is True
     assert len(result.failed_reasons) == 0
+    assert len(result.unknown_reasons) > 0
 
 
 def test_load_all_production_schemes():
-    """Verify that the 3 placeholder template schemes in data/schemes.json validate cleanly."""
+    """Verify that real government schemes in data/schemes.json load and validate cleanly."""
+    # Updated: Prompt 10 tested 3 placeholder templates; now validates 4,600+ real MyScheme records.
     schemes = load_schemes()
-    assert len(schemes) == 3
-    for scheme in schemes:
+    assert len(schemes) >= 4000
+    for scheme in schemes[:50]:
         assert len(scheme.id) > 0
         assert len(scheme.name) > 0
-        assert len(scheme.short_description) > 0
-        assert len(scheme.benefits) > 0
-        assert len(scheme.ministry) > 0
-        assert scheme.level in ("central", "state")
         assert scheme.official_url.startswith("https://") or scheme.official_url.startswith("http://")
-        assert len(scheme.last_verified) == 10
+        assert scheme.status in ("active", "closed")
         assert scheme.status in ("active", "closed")

@@ -91,7 +91,10 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
 
     # 9. Gender quota alignment
     if scheme.gender:
-        normalized_scheme_genders = [g.upper() for g in scheme.gender]
+        if isinstance(scheme.gender, list):
+            normalized_scheme_genders = [g.strip().upper() for g in scheme.gender]
+        else:
+            normalized_scheme_genders = [scheme.gender.strip().upper()]
         user_gender = user.gender.upper() if user.gender else None
         if "ALL" in normalized_scheme_genders or (user_gender and user_gender in normalized_scheme_genders):
             gender_match = 1.0
@@ -101,11 +104,21 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
         gender_match = 1.0
 
     # 10. State domicile alignment
-    if scheme.level == "central" or not scheme.state or scheme.state.upper() == "ALL":
+    scheme_states = [s.strip().upper() for s in getattr(scheme, "states", [])]
+    if (
+        scheme.level == "central"
+        or not scheme_states
+        or "ALL" in scheme_states
+        or (scheme.state and scheme.state.upper() == "ALL")
+    ):
         state_match = 1.0
     else:
         user_state = user.state.upper() if user.state else None
-        state_match = 1.0 if (user_state and user_state == scheme.state.upper()) else 0.0
+        state_match = (
+            1.0
+            if (user_state and (user_state in scheme_states or (scheme.state and user_state == scheme.state.upper())))
+            else 0.0
+        )
 
     return np.array(
         [
@@ -188,8 +201,11 @@ class SchemeScorer:
             income_score = 40.0
 
         # 2. Category prioritization (up to 30 pts)
-        cats = scheme.categories if hasattr(scheme, "categories") and scheme.categories else scheme.category
-        normalized_scheme_cats = [c.upper() for c in (cats or ["ALL"])]
+        raw_cats = scheme.categories if hasattr(scheme, "categories") and scheme.categories else []
+        if isinstance(raw_cats, str):
+            normalized_scheme_cats = [c.strip().upper() for c in raw_cats.split(",") if c.strip()]
+        else:
+            normalized_scheme_cats = [c.upper() for c in (raw_cats or ["ALL"])]
         if user_category in normalized_scheme_cats and "ALL" not in normalized_scheme_cats:
             category_score = 30.0
         elif "ALL" in normalized_scheme_cats:

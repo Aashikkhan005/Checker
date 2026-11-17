@@ -21,7 +21,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         data = response.get_json()
         self.assertEqual(data.get("status"), "healthy")
         self.assertTrue(data.get("model_loaded"))
-        self.assertGreaterEqual(data.get("schemes_catalog_count"), 3)
+        self.assertGreaterEqual(data.get("schemes_catalog_count"), 4000)
 
     def test_health_check_catalog_failure_fallback(self):
         """Ensure /health gracefully reports 0 if schemes cannot be loaded."""
@@ -58,7 +58,7 @@ class TestRoutesAndHardening(unittest.TestCase):
     # -----------------------------------------------------------------------
 
     def test_web_form_nlp_submission(self):
-        """Ensure POST / with NLP query renders qualified schemes."""
+        """Ensure POST / with NLP query renders likely eligible and possible schemes."""
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 
@@ -70,11 +70,12 @@ class TestRoutesAndHardening(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Central Merit-cum-Means Scholarship Template", response.data)
+        self.assertIn(b"Likely Eligible", response.data)
+        self.assertIn(b"Possible Schemes", response.data)
+        self.assertIn(b"Ineligible Schemes", response.data)
 
     def test_web_form_structured_submission(self):
-        """Ensure POST / with structured form fields evaluates and renders properly."""
+        """Ensure POST / with structured form fields evaluates and renders properly with new outcome tiers."""
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 
@@ -91,8 +92,9 @@ class TestRoutesAndHardening(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Central Merit-cum-Means Scholarship Template", response.data)
+        self.assertIn(b"Likely Eligible", response.data)
+        self.assertIn(b"Possible Schemes", response.data)
+        self.assertIn(b"Ineligible Schemes", response.data)
 
     def test_web_form_structured_with_missing_fields(self):
         """Ensure POST / with blank structured inputs identifies missing fields."""
@@ -144,6 +146,10 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(data["citizen_profile"]["age"], 22)
         self.assertEqual(data["citizen_profile"]["category"], "OBC")
         self.assertGreater(data["total_eligible"], 0)
+        self.assertGreater(data["likely_eligible_count"], 0)
+        self.assertGreater(data["possible_count"], 0)
+        self.assertIsInstance(data["likely_eligible"], list)
+        self.assertIsInstance(data["possible"], list)
         self.assertIsInstance(data["eligible_schemes"], list)
 
     def test_api_recommend_structured_payload(self):
@@ -161,6 +167,11 @@ class TestRoutesAndHardening(unittest.TestCase):
         data = response.get_json()
         self.assertEqual(data.get("status"), "success")
         self.assertEqual(data["citizen_profile"]["gender"], "FEMALE")
+        self.assertGreater(data["total_eligible"], 0)
+        self.assertGreater(data["likely_eligible_count"], 0)
+        self.assertGreater(data["possible_count"], 0)
+        self.assertIsInstance(data["likely_eligible"], list)
+        self.assertIsInstance(data["possible"], list)
         self.assertGreater(data["total_eligible"], 0)
 
     def test_api_recommend_structured_missing_fields(self):

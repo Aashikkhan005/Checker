@@ -166,33 +166,40 @@
             <!-- Results Section -->
             {% if has_searched %}
 
-                <!-- Case 1: Eligible Schemes Present -->
-                {% if eligible %}
-                <section aria-labelledby="eligible-schemes-heading" class="mb-4">
+                <!-- Case 1: Likely Eligible Schemes -->
+                {% if likely_eligible %}
+                <section aria-labelledby="likely-eligible-schemes-heading" class="mb-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h2 id="eligible-schemes-heading" class="h4 mb-0 text-success fw-bold">
-                            ✅ Qualified Schemes ({{ eligible|length }})
+                        <h2 id="likely-eligible-schemes-heading" class="h4 mb-0 text-success fw-bold">
+                            ✅ Likely Eligible Schemes ({{ likely_eligible|length }})
                         </h2>
-                        <small class="text-muted">Sorted by AI Match Priority</small>
+                        <span class="badge bg-success-subtle text-success border">High Match Fit</span>
                     </div>
 
-                    {% for s in eligible %}
-                    <article class="scheme-card" aria-label="{{ s.name }}">
+                    {% for s in likely_eligible %}
+                    <article class="scheme-card border-success" aria-label="{{ s.name }}">
                         <div class="scheme-card-header mb-2">
                             <div>
                                 <h3 class="scheme-title">{{ s.name }}</h3>
                                 <span class="scheme-type-badge">{{ s.type }}</span>
-                                <span class="badge bg-light text-dark border ms-1">{{ s.ministry }}</span>
-                                <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level|capitalize }}{% if s.state %} ({{ s.state }}){% endif %}</span>
+                                <span class="badge bg-success text-white ms-1">Likely eligible</span>
+                                {% if s.ministry or s.department %}
+                                <span class="badge bg-light text-dark border ms-1">{{ s.ministry or s.department }}</span>
+                                {% endif %}
+                                {% if s.level_or_state %}
+                                <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
+                                {% endif %}
                             </div>
                             <span class="score-badge" title="Statistical fit and socio-economic priority score">
                                 Match Score: {{ s.score }}%
                             </span>
                         </div>
 
+                        {% if s.description %}
                         <p class="scheme-description mb-2">
                             <strong>Overview:</strong> {{ s.description }}
                         </p>
+                        {% endif %}
 
                         {% if s.benefits %}
                         <div class="mb-2 small">
@@ -201,13 +208,17 @@
                         </div>
                         {% endif %}
 
+                        {% if s.documents %}
                         <div class="scheme-documents mb-2">
-                            <strong>Required Documents:</strong> {{ s.documents }}
+                            <strong>Required Documents:</strong>
+                            <div class="small text-secondary mt-1" style="white-space: pre-line;">{{ s.documents }}</div>
                         </div>
+                        {% endif %}
 
-                        {% if s.application_steps %}
+                        {% if s.application_process %}
                         <div class="mb-2 small text-muted">
-                            <strong>How to Apply:</strong> {{ s.application_steps|join(' → ') }}
+                            <strong>Application Process:</strong>
+                            <div class="mt-1" style="white-space: pre-line;">{{ s.application_process }}</div>
                         </div>
                         {% endif %}
 
@@ -222,9 +233,9 @@
 
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
                             <small class="text-muted">
-                                Verified: <strong>{{ s.last_verified }}</strong>
+                                {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
                                 {% if s.source_url %}
-                                | <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
+                                <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
                                 {% endif %}
                             </small>
                             {% if s.official_url %}
@@ -236,21 +247,114 @@
                         </div>
                     </article>
                     {% endfor %}
-
-                    <!-- Chart Visualization of Ranking Scores -->
-                    <div class="chart-container-card mt-4">
-                        <h3 class="h5 text-center mb-3 text-secondary">Scheme Match Confidence Comparison</h3>
-                        <canvas id="scoreChart"
-                                data-labels='{{ eligible|map(attribute="name")|list|tojson }}'
-                                data-scores='{{ eligible|map(attribute="score")|list|tojson }}'
-                                aria-label="Bar chart showing match confidence scores across eligible government schemes"
-                                role="img">
-                        </canvas>
-                    </div>
                 </section>
+                {% endif %}
 
-                <!-- Case 2: Zero Eligible Schemes (Empty State) -->
-                {% else %}
+                <!-- Case 2: Possible Schemes (Need Review / Unparsed Criteria) -->
+                {% if possible %}
+                <section aria-labelledby="possible-schemes-heading" class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 id="possible-schemes-heading" class="h4 mb-0 text-primary fw-bold">
+                            🔍 Possible Schemes ({{ possible|length }})
+                        </h2>
+                        <span class="badge bg-primary-subtle text-primary border">Criteria Unstated / Needs Review</span>
+                    </div>
+
+                    {% for s in possible %}
+                    <article class="scheme-card" aria-label="{{ s.name }}">
+                        <div class="scheme-card-header mb-2">
+                            <div>
+                                <h3 class="scheme-title">{{ s.name }}</h3>
+                                <span class="scheme-type-badge">{{ s.type }}</span>
+                                <span class="badge bg-info-subtle text-dark border ms-1">Possible</span>
+                                {% if s.ministry or s.department %}
+                                <span class="badge bg-light text-dark border ms-1">{{ s.ministry or s.department }}</span>
+                                {% endif %}
+                                {% if s.level_or_state %}
+                                <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
+                                {% endif %}
+                            </div>
+                            <span class="score-badge" title="Statistical fit and socio-economic priority score">
+                                Match Score: {{ s.score }}%
+                            </span>
+                        </div>
+
+                        {% if s.description %}
+                        <p class="scheme-description mb-2">
+                            <strong>Overview:</strong> {{ s.description }}
+                        </p>
+                        {% endif %}
+
+                        {% if s.benefits %}
+                        <div class="mb-2 small">
+                            <strong>Official Entitlements & Benefits:</strong>
+                            <span class="text-success-emphasis fw-medium">{{ s.benefits }}</span>
+                        </div>
+                        {% endif %}
+
+                        {% if s.documents %}
+                        <div class="scheme-documents mb-2">
+                            <strong>Required Documents:</strong>
+                            <div class="small text-secondary mt-1" style="white-space: pre-line;">{{ s.documents }}</div>
+                        </div>
+                        {% endif %}
+
+                        {% if s.unknown_reasons %}
+                        <div class="alert alert-secondary py-2 px-3 small mb-2">
+                            <strong>Unstated / Review Criteria:</strong>
+                            <ul class="mb-0 ps-3">
+                                {% for u in s.unknown_reasons %}
+                                <li>{{ u }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+
+                        {% if s.matched_reasons %}
+                        <div class="reasons-box-success mb-3">
+                            <strong class="d-block mb-1">Satisfied Criteria:</strong>
+                            <ul class="reasons-list">
+                                {% for m in s.matched_reasons %}
+                                <li>✓ {{ m }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                            <small class="text-muted">
+                                {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
+                                {% if s.source_url %}
+                                <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
+                                {% endif %}
+                            </small>
+                            {% if s.official_url %}
+                            <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
+                               aria-label="Apply or visit official site for {{ s.name }}">
+                                Apply / Official Portal ↗
+                            </a>
+                            {% endif %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                </section>
+                {% endif %}
+
+                <!-- Chart Visualization of Ranking Scores if any eligible schemes -->
+                {% if eligible %}
+                <div class="chart-container-card mt-4 mb-4">
+                    <h3 class="h5 text-center mb-3 text-secondary">Scheme Match Confidence Comparison</h3>
+                    <canvas id="scoreChart"
+                            data-labels='{{ eligible[:10]|map(attribute="name")|list|tojson }}'
+                            data-scores='{{ eligible[:10]|map(attribute="score")|list|tojson }}'
+                            aria-label="Bar chart showing match confidence scores across eligible government schemes"
+                            role="img">
+                    </canvas>
+                </div>
+                {% endif %}
+
+                <!-- Case 3: Zero Eligible Schemes (Empty State) -->
+                {% if not eligible %}
                 <section class="empty-state-card mb-4" aria-label="No Results Found">
                     <div class="empty-state-icon">🔍</div>
                     <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>

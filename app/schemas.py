@@ -1,7 +1,7 @@
 """Pydantic validation schemas for scheme data integrity and API contracts.
 
-Enforces strict type constraints, reasonable boundary conditions, and mandatory
-verification metadata across government scheme definitions and external REST API payloads.
+Enforces strict type constraints, reasonable boundary conditions, and schema integrity
+across government scheme definitions and external REST API payloads.
 """
 
 from __future__ import annotations
@@ -9,60 +9,110 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SchemeSchema(BaseModel):
-    """Pydantic validation model for verifiable government scheme definitions."""
+    """Pydantic validation model for real government scheme definitions."""
 
     model_config = ConfigDict(extra="ignore")
 
-    id: str = Field(..., min_length=2, description="Unique slug identifier (e.g. 'pm-scholarship')")
-    name: str = Field(..., min_length=2, description="Official statutory title of the scheme")
-    short_description: str = Field(..., min_length=10, description="Overview written in own words")
-    benefits: str = Field(..., min_length=5, description="Specific entitlements, stipend, loan amount, or subsidy")
-    ministry: str = Field(..., min_length=2, description="Responsible government department or ministry")
-    level: str = Field(..., pattern="^(central|state)$", description="Jurisdiction level: 'central' or 'state'")
-    state: str | None = Field(default=None, description="State/UT name if level is 'state', else null")
-    type: str = Field(default="General", min_length=2, description="Classification domain")
-    min_age: int | None = Field(default=None, ge=0, le=120, description="Minimum age requirement or null if none")
-    max_age: int | None = Field(default=None, ge=0, le=120, description="Upper age limit or null if none")
-    max_income: int | None = Field(default=None, ge=0, description="Household income ceiling in INR or null if none")
-    categories: list[str] = Field(default_factory=lambda: ["ALL"], description="Quota categories or ['ALL']")
-    gender: list[str] | None = Field(default=None, description="Eligible genders or null for no restriction")
-    student_required: bool | None = Field(default=None, description="true/false/null meaning 'not specified'")
-    documents: list[str] = Field(default_factory=list, description="Required verification documents")
-    application_steps: list[str] = Field(default_factory=list, description="Step-by-step guidance to apply")
-    official_url: str = Field(..., min_length=8, description="Mandatory official government application portal URL")
-    source_url: str = Field(..., min_length=8, description="Mandatory public documentation or gazette reference URL")
-    last_verified: str = Field(..., description="Mandatory date of last verification in YYYY-MM-DD format")
-    status: str = Field(default="active", pattern="^(active|closed)$", description="Program operational status")
+    # Required fields
+    id: str = Field(..., min_length=1, description="Unique slug identifier (e.g. 'pm-scholarship')")
+    name: str = Field(..., min_length=1, description="Official title of the scheme")
+    official_url: str = Field(..., min_length=1, description="Official portal URL")
+
+    # Optional str or None fields
+    description: str | None = Field(default=None, description="Overview / description text")
+    ministry: str | None = Field(default=None, description="Responsible ministry")
+    department: str | None = Field(default=None, description="Responsible department")
+    level_or_state: str | None = Field(default=None, description="Central or state jurisdiction name")
+    category: str | None = Field(default=None, description="Domain classification / category")
+    beneficiary_type: str | None = Field(default=None, description="Target beneficiary (e.g. Individual)")
+    benefits: str | None = Field(default=None, description="Entitlements, stipend, or subsidy")
+    eligibility_text: str | None = Field(default=None, description="Raw statutory eligibility text")
+    # Free-text required documents
+    documents: str | None = Field(default=None, description="Free-text required documents")
+
+    @field_validator("documents", mode="before")
+    @classmethod
+    def normalize_documents(cls, v: Any) -> str | None:
+        """Normalize documents to a string if provided as a list."""
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return "\n".join(str(item) for item in v)
+        return str(v)
+
+    application_process: str | None = Field(default=None, description="Application instructions")
+    apply_url: str | None = Field(default=None, description="Direct online application URL")
+    scraped_at: str | None = Field(default=None, description="Scrape timestamp")
+    imported_at: str | None = Field(default=None, description="Import date string")
+    source: str | None = Field(default=None, description="Data provenance / source")
+
+    # Optional int or None
+    min_age: int | None = Field(default=None, ge=0, le=120, description="Minimum age requirement or null")
+    max_age: int | None = Field(default=None, ge=0, le=120, description="Upper age limit or null")
+    max_income: int | None = Field(default=None, ge=0, description="Income ceiling in INR or null")
+
+    # Demographics / targets
+    gender: str = Field(default="all", description="Target gender ('all', 'male', 'female')")
+    categories: list[str] = Field(default_factory=list, description="Target caste / reservation categories")
+    states: list[str] = Field(default_factory=lambda: ["All"], description="Target states / UTs")
+    residence: str = Field(default="both", description="Target residence ('both', 'rural', 'urban')")
+
+    # Boolean flags
+    disability_required: bool = Field(default=False, description="Whether disability certification is required")
+    bpl_required: bool = Field(default=False, description="Whether BPL status is required")
+    has_parsed_rule: bool = Field(default=False, description="Whether at least one structured rule was parsed")
+    for_individuals: bool = Field(default=True, description="Whether open to individuals / families")
+    education_related: bool = Field(default=False, description="Whether education / scholarship related")
+    verified: bool = Field(default=False, description="Whether verified by domain administrator")
+    needs_review: bool = Field(default=False, description="Whether record requires manual audit")
+
+    # Optional extension fields
+    last_verified: str | None = Field(default=None, description="Date of verification in YYYY-MM-DD")
+    status: str = Field(default="active", description="Program operational status ('active' / 'closed')")
+    student_required: bool | None = Field(default=None, description="Student requirement flag")
 
     @field_validator("official_url")
     @classmethod
     def validate_official_url(cls, v: str) -> str:
         """Verify official_url is present, non-empty, and a valid web address."""
         cleaned = (v or "").strip()
-        if not cleaned or not (cleaned.startswith("http://") or cleaned.startswith("https://")):
-            raise ValueError("official_url is mandatory and must start with http:// or https://")
+        if not cleaned:
+            raise ValueError("official_url is mandatory and cannot be empty")
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("official_url must start with http:// or https://")
         return cleaned
 
-    @field_validator("source_url")
+    @field_validator("gender", mode="before")
     @classmethod
-    def validate_source_url(cls, v: str) -> str:
-        """Verify source_url is present, non-empty, and a valid web address."""
-        cleaned = (v or "").strip()
-        if not cleaned or not (cleaned.startswith("http://") or cleaned.startswith("https://")):
-            raise ValueError("source_url is mandatory and must start with http:// or https://")
+    def validate_gender(cls, v: Any) -> str:
+        """Ensure gender is normalized to 'all', 'male', or 'female'."""
+        cleaned = (str(v) if v is not None else "all").strip().lower()
+        if cleaned not in ("all", "male", "female"):
+            raise ValueError(f"gender must be one of 'all', 'male', 'female' (got '{v}')")
+        return cleaned
+
+    @field_validator("residence")
+    @classmethod
+    def validate_residence(cls, v: str) -> str:
+        """Ensure residence is normalized to 'both', 'rural', or 'urban'."""
+        cleaned = (v or "both").strip().lower()
+        if cleaned not in ("both", "rural", "urban"):
+            raise ValueError(f"residence must be one of 'both', 'rural', 'urban' (got '{v}')")
         return cleaned
 
     @field_validator("last_verified")
     @classmethod
-    def validate_last_verified_date(cls, v: str) -> str:
-        """Verify last_verified is provided and conforms to ISO YYYY-MM-DD."""
-        cleaned = (v or "").strip()
+    def validate_last_verified_date(cls, v: str | None) -> str | None:
+        """Validate optional last_verified date conforms to ISO YYYY-MM-DD when provided."""
+        if v is None:
+            return None
+        cleaned = str(v).strip()
         if not cleaned:
-            raise ValueError("last_verified is mandatory and cannot be empty")
+            return None
         try:
             datetime.date.fromisoformat(cleaned)
         except ValueError as err:
@@ -71,21 +121,19 @@ class SchemeSchema(BaseModel):
 
     @field_validator("max_age")
     @classmethod
-    def validate_age_boundaries(cls, max_age: int | None, info) -> int | None:
+    def validate_age_boundaries(cls, max_age: int | None, info: Any) -> int | None:
         """Verify max_age is greater than or equal to min_age when both are present."""
         min_age = info.data.get("min_age")
         if max_age is not None and min_age is not None and max_age < min_age:
             raise ValueError(f"max_age ({max_age}) cannot be less than min_age ({min_age})")
         return max_age
 
-    @field_validator("state")
-    @classmethod
-    def validate_state_jurisdiction(cls, state: str | None, info) -> str | None:
-        """Ensure state-level schemes specify a valid state name."""
-        level = info.data.get("level")
-        if level == "state" and not state:
-            raise ValueError("State name is required when scheme level is 'state'")
-        return state
+    @model_validator(mode="after")
+    def validate_verified_has_date(self) -> SchemeSchema:
+        """Enforce rule: verified=True requires last_verified to be set."""
+        if self.verified and not self.last_verified:
+            raise ValueError("verified=True requires last_verified to be set")
+        return self
 
 
 class RecommendationRequest(BaseModel):
@@ -115,19 +163,23 @@ class SchemeResultItem(BaseModel):
 
     id: str
     name: str
-    type: str
-    score: float
-    description: str
-    benefits: str
-    ministry: str
-    level: str
-    state: str | None = None
-    official_url: str
-    source_url: str
-    last_verified: str
-    required_documents: list[str]
-    application_steps: list[str] = Field(default_factory=list)
+    type: str = "General"
+    score: float = 0.0
+    status: str = "Possible"  # "Likely eligible", "Possible", "Not eligible"
+    description: str | None = None
+    benefits: str | None = None
+    ministry: str | None = None
+    department: str | None = None
+    level_or_state: str | None = None
+    official_url: str = ""
+    apply_url: str | None = None
+    source: str | None = None
+    last_verified: str | None = None
+    documents: str | None = None
+    required_documents: list[str] = Field(default_factory=list)
+    application_process: str | None = None
     matched_criteria: list[str] = Field(default_factory=list)
+    unknown_criteria: list[str] = Field(default_factory=list)
 
 
 class IneligibleSchemeItem(BaseModel):
@@ -135,9 +187,9 @@ class IneligibleSchemeItem(BaseModel):
 
     id: str
     name: str
-    type: str
-    official_url: str
-    disqualification_reasons: list[str]
+    type: str = "General"
+    official_url: str = ""
+    disqualification_reasons: list[str] = Field(default_factory=list)
     matched_criteria: list[str] = Field(default_factory=list)
 
 
@@ -149,5 +201,9 @@ class RecommendationResponse(BaseModel):
     missing_fields: list[str]
     total_eligible: int
     total_ineligible: int
-    eligible_schemes: list[SchemeResultItem]
-    ineligible_schemes: list[IneligibleSchemeItem]
+    likely_eligible_count: int = 0
+    possible_count: int = 0
+    likely_eligible: list[SchemeResultItem] = Field(default_factory=list)
+    possible: list[SchemeResultItem] = Field(default_factory=list)
+    eligible_schemes: list[SchemeResultItem] = Field(default_factory=list)
+    ineligible_schemes: list[IneligibleSchemeItem] = Field(default_factory=list)

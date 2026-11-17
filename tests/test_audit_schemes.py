@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 from pathlib import Path
 
 from scripts.audit_schemes import audit_scheme, audit_schemes_file, main
@@ -14,20 +15,34 @@ def test_audit_scheme_fresh_and_active():
     scheme = {
         "id": "valid-scheme",
         "name": "Pradhan Mantri Valid Scheme",
-        "short_description": "Valid scheme description for auditing.",
+        "description": "Valid scheme description for auditing.",
         "benefits": "Financial benefit and grant assistance.",
         "ministry": "Ministry of Finance",
-        "level": "central",
         "official_url": "https://valid.gov.in",
-        "source_url": "https://valid.gov.in",
         "last_verified": "2026-10-01",  # ~47 days old
         "status": "active",
     }
     result = audit_scheme(scheme, max_age_days=180, reference_date=ref_date)
     assert result.is_stale is False
+    assert result.is_unverified is False
     assert result.is_closed is False
     assert len(result.issues) == 0
     assert result.age_days == 47
+
+
+def test_audit_scheme_unverified_is_not_an_issue():
+    """Verify that missing optional last_verified is tracked as unverified, not an error."""
+    scheme = {
+        "id": "unverified-scheme",
+        "name": "Imported Public Scheme",
+        "official_url": "https://myscheme.gov.in/schemes/test",
+        "last_verified": None,
+        "status": "active",
+    }
+    result = audit_scheme(scheme, max_age_days=180)
+    assert result.is_unverified is True
+    assert result.is_stale is False
+    assert len(result.issues) == 0
 
 
 def test_audit_scheme_flags_older_than_six_months():
@@ -35,13 +50,8 @@ def test_audit_scheme_flags_older_than_six_months():
     ref_date = datetime.date(2026, 11, 17)
     scheme = {
         "id": "stale-scheme",
-        "name": "Old Unverified Scheme",
-        "short_description": "Old scheme needing statutory re-verification.",
-        "benefits": "Free training and stipend support.",
-        "ministry": "Ministry of Skill Development",
-        "level": "central",
+        "name": "Old Verified Scheme",
         "official_url": "https://stale.gov.in",
-        "source_url": "https://stale.gov.in",
         "last_verified": "2026-03-01",  # > 260 days old
         "status": "active",
     }
@@ -56,12 +66,7 @@ def test_audit_scheme_flags_closed_program():
     scheme = {
         "id": "closed-scheme",
         "name": "Discontinued Subsidy Scheme",
-        "short_description": "Discontinued government program.",
-        "benefits": "Past subsidy support.",
-        "ministry": "Ministry of Agriculture",
-        "level": "central",
         "official_url": "https://agri.gov.in",
-        "source_url": "https://agri.gov.in",
         "last_verified": "2026-11-01",
         "status": "closed",
     }
@@ -76,12 +81,7 @@ def test_audit_scheme_flags_missing_official_url_or_invalid_date():
     scheme = {
         "id": "bad-scheme",
         "name": "Bad Scheme",
-        "short_description": "Bad scheme description.",
-        "benefits": "None",
-        "ministry": "Ministry of Youth",
-        "level": "central",
         # missing official_url
-        "source_url": "https://example.gov.in",
         "last_verified": "2027-01-01",  # Future date relative to 2026-11-17
         "status": "active",
     }
@@ -91,12 +91,12 @@ def test_audit_scheme_flags_missing_official_url_or_invalid_date():
 
 
 def test_audit_schemes_file_production_catalog():
-    """Verify auditing of current production catalog data/schemes.json."""
+    """Verify auditing of real production catalog data/schemes.json."""
     results, summary = audit_schemes_file(Path("data/schemes.json"))
-    assert summary["total"] == 3
-    assert summary["valid_and_fresh"] == 3
+    assert summary["total"] >= 4000
+    assert summary["unverified"] >= 4000
     assert summary["stale"] == 0
-    assert summary["closed"] == 0
+    assert summary["with_issues"] == 0
 
 
 def test_audit_cli_entrypoint():
@@ -105,9 +105,20 @@ def test_audit_cli_entrypoint():
     assert exit_code == 0
 
 
-def test_audit_cli_entrypoint_strict_failure():
+def test_audit_cli_entrypoint_strict_failure(tmp_path: Path):
     """Verify audit main function returns 1 under --strict when stale schemes are detected."""
-    exit_code = main(["--data-path", "data/schemes.json", "--strict", "--days", "1"])
+    stale_file = tmp_path / "stale_schemes.json"
+    stale_data = [
+        {
+            "id": "stale-1",
+            "name": "Stale Scheme",
+            "official_url": "https://example.gov.in",
+            "last_verified": "2020-01-01",
+            "status": "active",
+        }
+    ]
+    stale_file.write_text(json.dumps(stale_data))
+    exit_code = main(["--data-path", str(stale_file), "--strict", "--days", "180"])
     assert exit_code == 1
 
 

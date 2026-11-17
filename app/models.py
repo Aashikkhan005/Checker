@@ -44,116 +44,160 @@ class UserProfile:
 
 @dataclass
 class Scheme:
-    """Verifiable government welfare or scholarship scheme criteria.
+    """Real, verifiable government scheme definition based on statutory data.
 
-    All unspecified criteria are stored strictly as None (null) rather than
-    invented default thresholds, signaling 'no restriction' to the rule engine.
-
-    Attributes:
-        id: Unique machine-readable identifier/slug.
-        name: Official title of the scheme.
-        short_description: Concise overview written in plain language.
-        benefits: Specific entitlements, stipends, loans, or subsidies.
-        ministry: Sponsoring Government Ministry or Department.
-        level: Jurisdiction level ('central' or 'state').
-        state: Specific state name if level is 'state', otherwise None.
-        type: Classification domain (e.g. 'Scholarship', 'Loan', 'Skill Development').
-        min_age: Minimum age threshold in years (None if not specified officially).
-        max_age: Upper age ceiling in years (None if not specified officially).
-        max_income: Household income ceiling in INR (None if not specified officially).
-        categories: Demographic quota eligibility list (e.g. ['SC', 'ST'], or ['ALL']).
-        gender: Eligible gender list (e.g. ['FEMALE'], or None/['ALL'] if open).
-        student_required: True if enrolled student required, False if non-student, None if unspecified.
-        documents: List of required official verification certificates.
-        application_steps: Step-by-step guidance for applying.
-        official_url: Verified government portal application URL (mandatory).
-        source_url: Public documentation reference source URL (mandatory).
-        last_verified: ISO date string (YYYY-MM-DD) of the last factual verification (mandatory).
-        status: Program operational status ('active' or 'closed').
+    Matches the production MyScheme schema exactly, supporting both parsed rule
+    constraints and free-text administrative fields.
     """
 
     id: str = "scheme"
     name: str = ""
-    short_description: str = ""
-    benefits: str = ""
-    ministry: str = ""
-    level: str = "central"
-    state: str | None = None
-    type: str = "General"
+    official_url: str = ""
+
+    description: str | None = None
+    ministry: str | None = None
+    department: str | None = None
+    level_or_state: str | None = None
+    category: str | None = None
+    beneficiary_type: str | None = None
+    benefits: str | None = None
+    eligibility_text: str | None = None
+    documents: str | None = None  # Free-text documentation string
+    application_process: str | None = None
+    apply_url: str | None = None
+    scraped_at: str | None = None
+    imported_at: str | None = None
+    source: str | None = None
+
     min_age: int | None = None
     max_age: int | None = None
     max_income: int | None = None
-    categories: list[str] = field(default_factory=lambda: ["ALL"])
-    gender: list[str] | None = None
-    student_required: bool | None = None
-    documents: list[str] = field(default_factory=list)
-    application_steps: list[str] = field(default_factory=list)
-    official_url: str = ""
-    source_url: str = ""
-    last_verified: str = ""
+
+    gender: str = "all"  # "all", "male", "female"
+    categories: list[str] = field(default_factory=list)
+    states: list[str] = field(default_factory=lambda: ["All"])
+    residence: str = "both"  # "both", "rural", "urban"
+
+    disability_required: bool = False
+    bpl_required: bool = False
+    has_parsed_rule: bool = False
+    for_individuals: bool = True
+    education_related: bool = False
+    verified: bool = False
+    needs_review: bool = False
+
+    last_verified: str | None = None
     status: str = "active"
+    student_required: bool | None = None
 
     def __init__(
         self,
         id: str = "scheme",
         name: str = "",
-        short_description: str = "",
-        benefits: str = "",
-        ministry: str = "",
-        level: str = "central",
-        state: str | list[str] | None = None,
-        type: str = "General",
+        official_url: str = "",
+        description: str | None = None,
+        ministry: str | None = None,
+        department: str | None = None,
+        level_or_state: str | None = None,
+        category: str | None = None,
+        beneficiary_type: str | None = None,
+        benefits: str | None = None,
+        eligibility_text: str | None = None,
+        documents: str | list[str] | None = None,
+        application_process: str | None = None,
+        apply_url: str | None = None,
+        scraped_at: str | None = None,
+        imported_at: str | None = None,
+        source: str | None = None,
         min_age: int | None = None,
         max_age: int | None = None,
         max_income: int | None = None,
+        gender: str | list[str] | None = "all",
         categories: list[str] | None = None,
-        gender: list[str] | None = None,
-        student_required: bool | None = None,
-        documents: list[str] | None = None,
-        application_steps: list[str] | None = None,
-        official_url: str = "",
-        source_url: str = "",
-        last_verified: str = "",
+        states: list[str] | None = None,
+        residence: str = "both",
+        disability_required: bool = False,
+        bpl_required: bool = False,
+        has_parsed_rule: bool = False,
+        for_individuals: bool = True,
+        education_related: bool = False,
+        verified: bool = False,
+        needs_review: bool = False,
+        last_verified: str | None = None,
         status: str = "active",
-        # Backward-compatibility legacy keywords
-        description: str | None = None,
+        student_required: bool | None = None,
+        # Legacy keyword parameters for backward compatibility
+        short_description: str | None = None,
         scheme_type: str | None = None,
-        category: list[str] | None = None,
+        level: str | None = None,
+        state: str | list[str] | None = None,
         student: bool | None = None,
-        department: str | None = None,
+        application_steps: list[str] | None = None,
+        source_url: str | None = None,
     ) -> None:
         self.id = id
         self.name = name
-        self.short_description = short_description or description or ""
-        self.benefits = benefits
-        self.ministry = ministry or department or "Government of India"
+        self.official_url = official_url
+        self.description = description or short_description or ""
+        self.ministry = ministry
+        self.department = department
+        self.level_or_state = level_or_state or level
+        self.category = category or scheme_type or "General"
+        self.beneficiary_type = beneficiary_type
+        self.benefits = benefits or ""
+        self.eligibility_text = eligibility_text
 
-        # Resolve state and jurisdiction level
-        resolved_state: str | None = None
-        if isinstance(state, list):
-            if state and state[0].upper() != "ALL":
-                resolved_state = state[0]
-        elif state and state.upper() != "ALL":
-            resolved_state = state
-        self.state = resolved_state
-
-        if resolved_state is not None and level == "central":
-            self.level = "state"
+        # Documents is free-text string in real data
+        if isinstance(documents, list):
+            self.documents = "\n".join(documents)
         else:
-            self.level = (level or "central").lower()
+            self.documents = documents
 
-        self.type = type or scheme_type or "General"
+        if application_process:
+            self.application_process = application_process
+        elif application_steps:
+            self.application_process = "\n".join(application_steps)
+        else:
+            self.application_process = None
+
+        self.apply_url = apply_url or source_url
+        self.scraped_at = scraped_at
+        self.imported_at = imported_at
+        self.source = source
         self.min_age = min_age
         self.max_age = max_age
         self.max_income = max_income
 
-        resolved_cats = categories if categories is not None else category
-        self.categories = [c.upper() for c in (resolved_cats or ["ALL"])]
-
-        if gender is not None:
-            self.gender = [g.upper() for g in gender]
+        # Normalize gender to string
+        if isinstance(gender, list):
+            self.gender = gender[0].lower() if gender else "all"
+        elif gender:
+            self.gender = gender.strip().lower()
         else:
-            self.gender = None
+            self.gender = "all"
+
+        self.categories = list(categories or [])
+
+        # Normalize states
+        if states is not None:
+            self.states = list(states)
+        elif isinstance(state, list):
+            self.states = list(state)
+        elif state:
+            self.states = [state]
+        else:
+            self.states = ["All"]
+
+        self.residence = residence.strip().lower()
+        self.disability_required = disability_required
+        self.bpl_required = bpl_required
+        self.has_parsed_rule = has_parsed_rule
+        self.for_individuals = for_individuals
+        self.education_related = education_related
+        self.verified = verified
+        self.needs_review = needs_review
+        self.last_verified = last_verified
+        self.status = (status or "active").strip().lower()
 
         if student_required is not None:
             self.student_required = student_required
@@ -162,64 +206,89 @@ class Scheme:
         else:
             self.student_required = None
 
-        self.documents = list(documents or [])
-        self.application_steps = list(application_steps or [])
-        self.official_url = official_url
-        self.source_url = source_url or official_url
-        self.last_verified = last_verified
-        self.status = (status or "active").lower()
-
     # Backward-compatibility accessors
+    @property
+    def short_description(self) -> str:
+        return self.description or ""
+
+    @property
+    def type(self) -> str:
+        return self.category or "General"
+
     @property
     def scheme_type(self) -> str:
         return self.type
 
     @property
-    def description(self) -> str:
-        return self.short_description
+    def level(self) -> str:
+        if self.level_or_state and self.level_or_state.lower() != "central":
+            return "state"
+        if any(s.lower() != "all" for s in self.states):
+            return "state"
+        return "central"
 
     @property
-    def category(self) -> list[str]:
-        return self.categories
+    def state(self) -> str | None:
+        if self.states and self.states[0].lower() != "all":
+            return self.states[0]
+        return self.level_or_state if self.level == "state" else None
 
     @property
     def student(self) -> bool:
         return bool(self.student_required is True)
 
+    @property
+    def documents_list(self) -> list[str]:
+        """Safely split free-text documents into distinct items."""
+        if not self.documents:
+            return []
+        return [line.strip() for line in self.documents.splitlines() if line.strip()]
+
+    @property
+    def application_steps(self) -> list[str]:
+        """Safely split application process text into distinct procedural steps."""
+        if not self.application_process:
+            return []
+        return [line.strip() for line in self.application_process.splitlines() if line.strip()]
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Scheme:
-        """Construct a Scheme instance from a validated dictionary.
-
-        Args:
-            data: Dictionary representation from JSON storage.
-
-        Returns:
-            A validated Scheme dataclass instance.
-        """
-        raw_cats = data.get("categories") or data.get("category") or ["ALL"]
-        raw_gender = data.get("gender")
-
+        """Construct a Scheme instance from a validated dictionary."""
         return cls(
-            id=str(data.get("id", data.get("name", "scheme").lower().replace(" ", "-"))),
+            id=str(data.get("id", "scheme")),
             name=str(data.get("name", "")),
-            short_description=str(data.get("short_description", data.get("description", ""))),
-            benefits=str(data.get("benefits", "")),
-            ministry=str(data.get("ministry", data.get("department", "Government of India"))),
-            level=str(data.get("level", "central")).lower(),
-            state=data.get("state"),
-            type=str(data.get("type", data.get("scheme_type", "General"))),
-            min_age=int(data["min_age"]) if data.get("min_age") is not None else None,
-            max_age=int(data["max_age"]) if data.get("max_age") is not None else None,
-            max_income=int(data["max_income"]) if data.get("max_income") is not None else None,
-            categories=[c.upper() for c in raw_cats],
-            gender=[g.upper() for g in raw_gender] if raw_gender is not None else None,
-            student_required=data.get("student_required", data.get("student")),
-            documents=list(data.get("documents", [])),
-            application_steps=list(data.get("application_steps", [])),
             official_url=str(data.get("official_url", "")),
-            source_url=str(data.get("source_url", data.get("official_url", ""))),
-            last_verified=str(data.get("last_verified", "")),
-            status=str(data.get("status", "active")).lower(),
+            description=data.get("description"),
+            ministry=data.get("ministry"),
+            department=data.get("department"),
+            level_or_state=data.get("level_or_state"),
+            category=data.get("category"),
+            beneficiary_type=data.get("beneficiary_type"),
+            benefits=data.get("benefits"),
+            eligibility_text=data.get("eligibility_text"),
+            documents=data.get("documents"),
+            application_process=data.get("application_process"),
+            apply_url=data.get("apply_url"),
+            scraped_at=data.get("scraped_at"),
+            imported_at=data.get("imported_at"),
+            source=data.get("source"),
+            min_age=data.get("min_age"),
+            max_age=data.get("max_age"),
+            max_income=data.get("max_income"),
+            gender=data.get("gender", "all"),
+            categories=list(data.get("categories", [])),
+            states=list(data.get("states", ["All"])),
+            residence=str(data.get("residence", "both")),
+            disability_required=bool(data.get("disability_required", False)),
+            bpl_required=bool(data.get("bpl_required", False)),
+            has_parsed_rule=bool(data.get("has_parsed_rule", False)),
+            for_individuals=bool(data.get("for_individuals", True)),
+            education_related=bool(data.get("education_related", False)),
+            verified=bool(data.get("verified", False)),
+            needs_review=bool(data.get("needs_review", False)),
+            last_verified=data.get("last_verified"),
+            status=str(data.get("status", "active")),
+            student_required=data.get("student_required"),
         )
 
 
@@ -227,18 +296,27 @@ class Scheme:
 class EligibilityResult:
     """Outcome of an eligibility evaluation for a specific scheme.
 
+    Categorizes citizenship fit into three discrete outcomes:
+    - 'Likely eligible': Meets all known hard constraints on a scheme with structured rules.
+    - 'Possible': No disqualifying rule failed, but certain rules are UNKNOWN or need review.
+    - 'Not eligible': Disqualified by one or more hard constraints.
+
     Attributes:
         scheme: The Scheme under evaluation.
-        is_eligible: True if all hard qualification criteria are met.
-        matched_reasons: Itemized explanations for each rule successfully satisfied.
-        failed_reasons: Itemized explanations for rules that disqualified the applicant.
+        status: Outcome tier ('Likely eligible', 'Possible', 'Not eligible').
+        is_eligible: True if not disqualified (Likely eligible or Possible).
+        matched_reasons: Itemized explanations for satisfied constraints.
+        failed_reasons: Itemized explanations for violated constraints.
+        unknown_reasons: Itemized explanations for unknown / unstated constraints.
         score: Relevance or ML confidence score between 0.0 and 100.0.
     """
 
     scheme: Scheme
-    is_eligible: bool
+    status: str = "Possible"
+    is_eligible: bool = True
     matched_reasons: list[str] = field(default_factory=list)
     failed_reasons: list[str] = field(default_factory=list)
+    unknown_reasons: list[str] = field(default_factory=list)
     score: float = 0.0
 
     @property
