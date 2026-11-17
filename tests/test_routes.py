@@ -3,7 +3,6 @@
 import unittest
 
 from app import create_app
-from app.config import Config
 
 
 class TestRoutes(unittest.TestCase):
@@ -35,9 +34,9 @@ class TestRoutes(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Eligible Schemes", response.data)
-        self.assertIn(b"PM Scholarship Scheme", response.data)
+        # Verify matched OBC scholarship from real central schemes catalog
+        self.assertIn(b"Post Matric Scholarship for OBC Students", response.data)
 
 
 if __name__ == "__main__":
     unittest.main()
-

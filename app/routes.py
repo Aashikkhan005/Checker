@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, jsonify, render_template, request
 
 from app.services.eligibility import evaluate_all, load_schemes
 from app.services.parser import parse_user_input
@@ -55,22 +55,25 @@ def index() -> str:
                 "state": user.state,
             }
 
-            # 2. Load schemes from configured storage
+            # 2. Load and validate schemes via Pydantic
             schemes = load_schemes()
 
-            # 3. Evaluate deterministic eligibility rules
+            # 3. Evaluate deterministic data-driven eligibility rules
             eligible_res, not_eligible_res = evaluate_all(user, schemes)
 
             # 4. Compute ML / relevance ranking for eligible schemes
             scored_eligible = default_scorer.score_results(user, eligible_res)
 
-            # 5. Format view-models for the template
+            # 5. Format view-models for the presentation template
             eligible_view = [
                 {
                     "name": r.scheme.name,
                     "type": r.scheme.scheme_type,
+                    "description": r.scheme.description,
+                    "official_url": r.scheme.official_url,
                     "documents": ", ".join(r.scheme.documents),
                     "score": r.score,
+                    "matched_reasons": r.matched_reasons,
                 }
                 for r in scored_eligible
             ]
@@ -78,7 +81,12 @@ def index() -> str:
             not_eligible_view = [
                 {
                     "name": r.scheme.name,
-                    "reasons": r.reasons,
+                    "type": r.scheme.scheme_type,
+                    "description": r.scheme.description,
+                    "official_url": r.scheme.official_url,
+                    "reasons": r.failed_reasons,
+                    "failed_reasons": r.failed_reasons,
+                    "matched_reasons": r.matched_reasons,
                 }
                 for r in not_eligible_res
             ]

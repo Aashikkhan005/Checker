@@ -18,7 +18,7 @@ from sklearn.preprocessing import StandardScaler
 
 from app.config import config
 from app.models import Scheme, UserProfile
-from app.services.eligibility import load_schemes
+from app.services.eligibility import default_rule_engine, load_schemes
 from app.services.scoring import extract_features
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -38,19 +38,18 @@ def generate_training_data() -> tuple[np.ndarray, np.ndarray]:
 
     sample_profiles = [
         # Highly eligible students
-        UserProfile(age=19, income=180_000, student=True, category="OBC"),
-        UserProfile(age=21, income=220_000, student=True, category="SC"),
-        UserProfile(age=18, income=150_000, student=True, category="ST"),
-        UserProfile(age=20, income=400_000, student=True, category="GENERAL"),
+        UserProfile(age=19, income=180_000, student=True, category="OBC", gender="MALE", state="Maharashtra"),
+        UserProfile(age=21, income=220_000, student=True, category="SC", gender="FEMALE", state="Uttar Pradesh"),
+        UserProfile(age=18, income=150_000, student=True, category="ST", gender="FEMALE", state="Assam"),
+        UserProfile(age=20, income=400_000, student=True, category="GENERAL", gender="MALE", state="Delhi"),
         # Working professionals / entrepreneurs
-        UserProfile(age=28, income=600_000, student=False, category="GENERAL"),
-        UserProfile(age=32, income=350_000, student=False, category="OBC"),
-        UserProfile(age=40, income=200_000, student=False, category="SC"),
+        UserProfile(age=28, income=600_000, student=False, category="GENERAL", gender="MALE", state="Karnataka"),
+        UserProfile(age=32, income=350_000, student=False, category="OBC", gender="FEMALE", state="Gujarat"),
+        UserProfile(age=40, income=200_000, student=False, category="SC", gender="MALE", state="Bihar"),
         # Ineligible edge-cases
-        UserProfile(age=14, income=100_000, student=True, category="GENERAL"),  # Underage
-        UserProfile(age=55, income=1_500_000, student=False, category="GENERAL"),  # High income
-        UserProfile(age=24, income=900_000, student=True, category="GENERAL"),  # Above scholarship limit
-        UserProfile(age=22, income=250_000, student=False, category="ST"),  # Non-student applying for scholarship
+        UserProfile(age=12, income=100_000, student=True, category="GENERAL", gender="FEMALE", state="Punjab"),
+        UserProfile(age=55, income=1_500_000, student=False, category="GENERAL", gender="MALE", state="Delhi"),
+        UserProfile(age=24, income=900_000, student=True, category="GENERAL", gender="MALE", state="Kerala"),
     ]
 
     features_list: list[np.ndarray] = []
@@ -61,14 +60,8 @@ def generate_training_data() -> tuple[np.ndarray, np.ndarray]:
             feats = extract_features(user, scheme)
             features_list.append(feats)
 
-            # Ground truth label: 1 if all criteria satisfied, else 0
-            is_valid_age = user.age >= scheme.min_age and (scheme.max_age is None or user.age <= scheme.max_age)
-            is_valid_income = user.income <= scheme.max_income
-            is_valid_category = "ALL" in scheme.category or user.category in scheme.category
-            is_valid_student = user.student == scheme.student
-
-            label = 1 if (is_valid_age and is_valid_income and is_valid_category and is_valid_student) else 0
-            labels.append(label)
+            eval_res = default_rule_engine.evaluate(user, scheme)
+            labels.append(1 if eval_res.is_eligible else 0)
 
     return np.array(features_list), np.array(labels)
 
@@ -85,7 +78,7 @@ def train_and_save(output_path: Optional[Path] = None) -> None:
     logger.info("Generating training dataset from scheme specifications...")
     X, y = generate_training_data()
 
-    logger.info("Training feature-scaled Logistic Regression on %d samples...", len(y))
+    logger.info("Training feature-scaled Logistic Regression on %d samples (positive=%d)...", len(y), int(sum(y)))
     pipeline = Pipeline([
         ("scaler", StandardScaler()),
         ("classifier", LogisticRegression(random_state=42, class_weight="balanced")),

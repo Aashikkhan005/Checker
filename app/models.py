@@ -53,8 +53,12 @@ class Scheme:
         max_age: Optional maximum eligibility age cutoff.
         max_income: Upper ceiling for annual household income in INR.
         category: List of eligible demographic categories (or ['ALL']).
-        student: Requirement for student status (True = student required, False = general/non-student).
+        student: Whether current enrolled student status is strictly required.
+        gender: List of eligible genders (or ['ALL']).
+        state: List of eligible states/UTs (or ['ALL']).
         documents: List of required documents for verification.
+        description: Brief overview of benefits and qualifications.
+        official_url: Verified link to the official government portal.
     """
 
     name: str
@@ -64,14 +68,18 @@ class Scheme:
     max_income: int = 10_000_000
     category: list[str] = field(default_factory=lambda: ["ALL"])
     student: bool = False
+    gender: list[str] = field(default_factory=lambda: ["ALL"])
+    state: list[str] = field(default_factory=lambda: ["ALL"])
     documents: list[str] = field(default_factory=list)
+    description: str = ""
+    official_url: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Scheme:
-        """Construct a Scheme instance from a dictionary loaded from JSON.
+        """Construct a Scheme instance from a validated dictionary.
 
         Args:
-            data: Raw dictionary representation from data storage.
+            data: Dictionary representation from JSON storage.
 
         Returns:
             A validated Scheme dataclass instance.
@@ -84,7 +92,11 @@ class Scheme:
             max_income=int(data.get("max_income", 10_000_000)),
             category=[c.upper() for c in data.get("category", ["ALL"])],
             student=bool(data.get("student", False)),
+            gender=[g.upper() for g in data.get("gender", ["ALL"])],
+            state=[s.title() for s in data.get("state", ["ALL"])],
             documents=list(data.get("documents", [])),
+            description=str(data.get("description", "")),
+            official_url=str(data.get("official_url", "")),
         )
 
 
@@ -95,11 +107,18 @@ class EligibilityResult:
     Attributes:
         scheme: The Scheme under evaluation.
         is_eligible: True if all hard qualification criteria are met.
-        reasons: Specific explanations if rejected, or notes if qualified.
+        matched_reasons: Itemized explanations for each rule successfully satisfied.
+        failed_reasons: Itemized explanations for rules that disqualified the applicant.
         score: Relevance or ML confidence score between 0.0 and 100.0.
     """
 
     scheme: Scheme
     is_eligible: bool
-    reasons: list[str] = field(default_factory=list)
+    matched_reasons: list[str] = field(default_factory=list)
+    failed_reasons: list[str] = field(default_factory=list)
     score: float = 0.0
+
+    @property
+    def reasons(self) -> list[str]:
+        """Backward-compatibility view for failure reasons (or matched reasons if eligible)."""
+        return self.failed_reasons if not self.is_eligible else self.matched_reasons

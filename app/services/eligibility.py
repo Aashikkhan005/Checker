@@ -1,100 +1,374 @@
-"""Rule engine for assessing citizen eligibility against government schemes.
+"""Data-driven rule engine for citizen scheme eligibility evaluation.
 
-Executes deterministic checks across demographic and socio-economic dimensions
-including age bounds, income ceilings, reservation categories, and student status.
-Gracefully handles missing or unparsed profile attributes.
+Replaces monolithic conditional statements with modular, decoupled rule evaluators.
+Each rule verifies a discrete eligibility constraint (Age, Income, Category,
+Student Status, Gender, and State Domicile) and returns explicit matching or
+failure justifications.
 """
 
 from __future__ import annotations
 
 import json
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from pydantic import ValidationError
+
 from app.config import config
 from app.models import EligibilityResult, Scheme, UserProfile
+from app.schemas import SchemeSchema
+
+
+@dataclass(frozen=True)
+class RuleEvaluation:
+    """Result of an individual rule evaluation.
+
+    Attributes:
+        rule_name: Identifier for the rule evaluated.
+        passed: Boolean indicating whether the constraint was met.
+        message: Explanatory justification for pass or failure.
+    """
+
+    rule_name: str
+    passed: bool
+    message: str
+
+
+class EligibilityRule(ABC):
+    """Abstract base class for a discrete eligibility rule."""
+
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """Name of the rule."""
+        pass
+
+    @abstractmethod
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        """Evaluate the rule against applicant profile and scheme criteria.
+
+        Args:
+            user: Citizen profile.
+            scheme: Scheme definition.
+
+        Returns:
+            RuleEvaluation with boolean passed and descriptive message.
+        """
+        pass
+
+
+class AgeRule(EligibilityRule):
+    """Verifies that applicant age falls within [min_age, max_age]."""
+
+    @property
+    def name(self) -> str:
+        return "Age Constraint"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        if user.age is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Age not provided (scheme requires min {scheme.min_age} years)",
+            )
+
+        if user.age < scheme.min_age:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Age {user.age} is below minimum requirement of {scheme.min_age} years",
+            )
+
+        if scheme.max_age is not None and user.age > scheme.max_age:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Age {user.age} exceeds maximum limit of {scheme.max_age} years",
+            )
+
+        max_age_str = f" to {scheme.max_age}" if scheme.max_age is not None else "+"
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message=f"Age {user.age} satisfies age requirement ({scheme.min_age}{max_age_str} years)",
+        )
+
+
+class IncomeRule(EligibilityRule):
+    """Verifies that household income does not exceed max_income."""
+
+    @property
+    def name(self) -> str:
+        return "Income Ceiling"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        if user.income is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Annual income not provided (scheme ceiling is ₹{scheme.max_income:,})",
+            )
+
+        if user.income > scheme.max_income:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Income ₹{user.income:,} exceeds maximum threshold of ₹{scheme.max_income:,}",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message=f"Income ₹{user.income:,} is within ceiling of ₹{scheme.max_income:,}",
+        )
+
+
+class CategoryRule(EligibilityRule):
+    """Verifies demographic / reservation quota alignment."""
+
+    @property
+    def name(self) -> str:
+        return "Category Quota"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        normalized_scheme_cats = [c.upper() for c in scheme.category]
+
+        if "ALL" in normalized_scheme_cats:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="Open to all demographic categories",
+            )
+
+        if user.category is None:
+            eligible_str = ", ".join(scheme.category)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Category not specified (scheme requires: {eligible_str})",
+            )
+
+        if user.category.upper() not in normalized_scheme_cats:
+            eligible_str = ", ".join(scheme.category)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Category '{user.category}' is not eligible (Eligible: {eligible_str})",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message=f"Category '{user.category}' qualifies for scheme reservation",
+        )
+
+
+class StudentRule(EligibilityRule):
+    """Verifies student status without penalizing students for general schemes."""
+
+    @property
+    def name(self) -> str:
+        return "Student Status"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        # If the scheme does not mandate student status, ANYONE (student or not) is eligible
+        if not scheme.student:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="Open to general citizens (enrolled student status not required)",
+            )
+
+        # Scheme strictly requires enrolled student status
+        if user.student is None:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message="Student status not specified (scheme requires enrolled student)",
+            )
+
+        if not user.student:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message="Scheme strictly requires current student status",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message="Enrolled student status verified",
+        )
+
+
+class GenderRule(EligibilityRule):
+    """Verifies gender eligibility quota."""
+
+    @property
+    def name(self) -> str:
+        return "Gender Quota"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        normalized_scheme_genders = [g.upper() for g in scheme.gender]
+
+        if "ALL" in normalized_scheme_genders:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="Open to all genders",
+            )
+
+        if user.gender is None:
+            required_genders = ", ".join(scheme.gender)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Gender not specified (scheme is reserved for {required_genders})",
+            )
+
+        if user.gender.upper() not in normalized_scheme_genders:
+            required_genders = ", ".join(scheme.gender)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"Gender '{user.gender}' does not match scheme quota ({required_genders})",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message=f"Gender '{user.gender}' satisfies scheme criteria",
+        )
+
+
+class StateRule(EligibilityRule):
+    """Verifies regional state/UT domicile requirement."""
+
+    @property
+    def name(self) -> str:
+        return "State Domicile"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        normalized_scheme_states = [s.upper() for s in scheme.state]
+
+        if "ALL" in normalized_scheme_states:
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=True,
+                message="Applicable across all Indian States & UTs",
+            )
+
+        if user.state is None:
+            eligible_states = ", ".join(scheme.state)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"State not specified (scheme is restricted to: {eligible_states})",
+            )
+
+        if user.state.upper() not in normalized_scheme_states:
+            eligible_states = ", ".join(scheme.state)
+            return RuleEvaluation(
+                rule_name=self.name,
+                passed=False,
+                message=f"State '{user.state}' is outside scheme coverage area ({eligible_states})",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            passed=True,
+            message=f"Resident of '{user.state}' satisfies domicile criteria",
+        )
+
+
+class RuleEngine:
+    """Configurable pipeline that evaluates multiple eligibility rules."""
+
+    def __init__(self, rules: Optional[list[EligibilityRule]] = None) -> None:
+        """Initialize engine with an ordered list of rules."""
+        self.rules: list[EligibilityRule] = rules or [
+            AgeRule(),
+            IncomeRule(),
+            CategoryRule(),
+            StudentRule(),
+            GenderRule(),
+            StateRule(),
+        ]
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> EligibilityResult:
+        """Evaluate all registered rules for a given user and scheme.
+
+        Args:
+            user: Citizen profile.
+            scheme: Government scheme criteria.
+
+        Returns:
+            EligibilityResult containing matched reasons and failed reasons.
+        """
+        matched_reasons: list[str] = []
+        failed_reasons: list[str] = []
+
+        for rule in self.rules:
+            res = rule.evaluate(user, scheme)
+            if res.passed:
+                matched_reasons.append(res.message)
+            else:
+                failed_reasons.append(res.message)
+
+        is_eligible = len(failed_reasons) == 0
+        return EligibilityResult(
+            scheme=scheme,
+            is_eligible=is_eligible,
+            matched_reasons=matched_reasons,
+            failed_reasons=failed_reasons,
+        )
+
+
+# Singleton default rule engine instance
+default_rule_engine = RuleEngine()
 
 
 def load_schemes(data_path: Optional[Path] = None) -> list[Scheme]:
-    """Load and deserialize government scheme definitions from JSON storage.
+    """Load and validate government scheme definitions using Pydantic at startup.
 
     Args:
         data_path: Optional custom path to JSON file; defaults to config.DATA_PATH.
 
     Returns:
-        List of deserialized and validated Scheme objects.
+        List of validated Scheme domain dataclasses.
 
     Raises:
         FileNotFoundError: If the specified data file does not exist.
-        json.JSONDecodeError: If the file is malformed JSON.
+        ValueError: If JSON syntax or Pydantic schema validation fails.
     """
     path = data_path or config.DATA_PATH
     if not path.exists():
         raise FileNotFoundError(f"Schemes data file not found at: {path}")
 
     with path.open("r", encoding="utf-8") as f:
-        raw_schemes = json.load(f)
+        try:
+            raw_schemes = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Malformed JSON in {path}: {e}")
 
-    return [Scheme.from_dict(item) for item in raw_schemes]
+    validated_schemes: list[Scheme] = []
+    for idx, raw_item in enumerate(raw_schemes):
+        try:
+            # Validate schema integrity using Pydantic
+            validated_item = SchemeSchema.model_validate(raw_item)
+            validated_schemes.append(Scheme.from_dict(validated_item.model_dump()))
+        except ValidationError as e:
+            scheme_title = raw_item.get("name", f"Index #{idx}")
+            raise ValueError(f"Schema validation error in scheme '{scheme_title}': {e}")
+
+    return validated_schemes
 
 
 def evaluate_scheme(user: UserProfile, scheme: Scheme) -> EligibilityResult:
-    """Evaluate a single scheme against a user profile.
-
-    Args:
-        user: The citizen's extracted profile.
-        scheme: The government scheme criteria.
-
-    Returns:
-        EligibilityResult with boolean outcome and itemized justification reasons.
-    """
-    reasons: list[str] = []
-
-    # 1. Age verification
-    if user.age is None:
-        reasons.append(f"Age not provided (requires min {scheme.min_age} years)")
-    else:
-        if user.age < scheme.min_age:
-            reasons.append(
-                f"Age {user.age} is below minimum requirement ({scheme.min_age} years)"
-            )
-        if scheme.max_age is not None and user.age > scheme.max_age:
-            reasons.append(
-                f"Age {user.age} exceeds maximum age limit ({scheme.max_age} years)"
-            )
-
-    # 2. Income verification
-    if user.income is None:
-        reasons.append(f"Annual income not provided (ceiling ₹{scheme.max_income:,})")
-    elif user.income > scheme.max_income:
-        reasons.append(
-            f"Annual income ₹{user.income:,} exceeds maximum threshold of ₹{scheme.max_income:,}"
-        )
-
-    # 3. Demographic category verification
-    normalized_categories = [c.upper() for c in scheme.category]
-    if "ALL" not in normalized_categories:
-        if user.category is None:
-            eligible_cats = ", ".join(scheme.category)
-            reasons.append(f"Category not specified (Eligible: {eligible_cats})")
-        elif user.category.upper() not in normalized_categories:
-            eligible_cats = ", ".join(scheme.category)
-            reasons.append(
-                f"Category '{user.category}' is not eligible (Eligible: {eligible_cats})"
-            )
-
-    # 4. Student status verification
-    if scheme.student:
-        if user.student is None:
-            reasons.append("Student status not specified (scheme requires enrolled student)")
-        elif not user.student:
-            reasons.append("Scheme strictly requires current student status")
-    else:
-        if user.student is True:
-            reasons.append("Scheme is reserved for non-students / working professionals")
-
-    is_eligible = len(reasons) == 0
-    return EligibilityResult(scheme=scheme, is_eligible=is_eligible, reasons=reasons)
+    """Evaluate a single scheme against a user profile using the default rule engine."""
+    return default_rule_engine.evaluate(user, scheme)
 
 
 def evaluate_all(
