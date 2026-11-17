@@ -105,3 +105,4 @@ The dataset was evaluated using a **stratified $80/20$ train-test split** ($3,20
 
 ### Q3: *"How did you prevent label leakage?"*
 **Answer**: Features were restricted to continuous distances, ratios, and independent attributes (e.g. `income_ratio`, `age_to_min_diff`) rather than boolean outcome flags. The model learns decision boundaries across multi-dimensional criteria rather than echoing rule engine outputs.
+

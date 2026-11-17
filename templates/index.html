@@ -5,204 +5,316 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AI Government Scheme Finder</title>
 
+    <!-- External CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <!-- Chart.js via CDN -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-9">
+<a href="#main-content" class="skip-link">Skip to main content</a>
 
-            <div class="card card-glass p-4 text-white">
-                <h2 class="text-center mb-2">🇮🇳 AI Government Scheme Finder</h2>
-                <p class="text-center text-light">
-                    Smart civic eligibility matching powered by deterministic rules & ML ranking
+<div class="container py-4 py-md-5" id="main-content">
+    <div class="row justify-content-center">
+        <div class="col-lg-10 col-xl-9">
+
+            <!-- Hero Header -->
+            <header class="hero-banner text-center mb-4">
+                <h1 class="hero-title mb-2">🇮🇳 AI Government Scheme Finder</h1>
+                <p class="hero-subtitle">
+                    Discover Indian welfare and scholarship schemes personalized to your demographic profile
+                    through intelligent rule verification and AI priority ranking.
                 </p>
 
-                <form method="POST" action="{{ url_for('main.index') }}">
-                    <div class="mb-3">
-                        <textarea name="details" class="form-control"
-                            placeholder="Example: I am 22 years old student from Maharashtra, income 2.5 lakh, OBC category"
-                            rows="4" required>{{ user_query }}</textarea>
-                    </div>
+                <!-- Navigation Tabs between Free-Text Search and Structured Form -->
+                <div class="d-flex justify-content-center mt-3" role="tablist" aria-label="Input Method Options">
+                    <button type="button" class="nav-link {{ 'active' if active_tab == 'nlp' else '' }}"
+                            id="tab-nlp-btn" role="tab" aria-selected="{{ 'true' if active_tab == 'nlp' else 'false' }}"
+                            aria-controls="tab-nlp-pane">
+                        💬 Freeform AI Search
+                    </button>
+                    <button type="button" class="nav-link {{ 'active' if active_tab == 'structured' else '' }}"
+                            id="tab-structured-btn" role="tab" aria-selected="{{ 'true' if active_tab == 'structured' else 'false' }}"
+                            aria-controls="tab-structured-pane">
+                        📋 Structured Filter Form
+                    </button>
+                </div>
+            </header>
 
-                    <div class="text-center">
-                        <button type="submit" class="btn btn-warning btn-lg px-4 shadow-sm">
-                            🔍 Find Eligible Schemes
-                        </button>
-                    </div>
-                </form>
+            <!-- Search Form Container -->
+            <section class="search-container mb-4" aria-label="Citizen Search Input">
 
+                <!-- 1. Free-Text Natural Language Input Pane -->
+                <div id="tab-nlp-pane" class="{{ '' if active_tab == 'nlp' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-nlp-btn">
+                    <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
+                        <input type="hidden" name="form_type" value="nlp">
+                        <div class="mb-3">
+                            <label for="nlp-details" class="form-label">
+                                Describe your situation in plain English:
+                            </label>
+                            <textarea id="nlp-details" name="details" class="form-control" rows="3"
+                                placeholder="Example: I am a 22-year-old female student from Maharashtra, family income 2.5 lakh, OBC category"
+                                required>{{ user_query }}</textarea>
+                            <div class="form-text">
+                                Mention your age, household income, category (General, OBC, SC, ST, EWS, Minority), and student status.
+                            </div>
+                        </div>
+
+                        <div class="text-center text-md-end">
+                            <button type="submit" class="btn btn-primary-custom">
+                                🔍 Find Eligible Schemes
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- 2. Structured Form Input Pane -->
+                <div id="tab-structured-pane" class="{{ '' if active_tab == 'structured' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-structured-btn">
+                    <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
+                        <input type="hidden" name="form_type" value="structured">
+                        <div class="row g-3">
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-age" class="form-label">Age (years):</label>
+                                <input type="number" id="struct-age" name="age" class="form-control"
+                                    min="5" max="100" placeholder="e.g. 22" value="{{ form_data.age }}">
+                            </div>
+
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-income" class="form-label">Annual Income (₹):</label>
+                                <input type="text" id="struct-income" name="income" class="form-control"
+                                    placeholder="e.g. 250000" value="{{ form_data.income }}">
+                            </div>
+
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-category" class="form-label">Reservation Category:</label>
+                                <select id="struct-category" name="category" class="form-select">
+                                    <option value="GENERAL" {{ 'selected' if form_data.category == 'GENERAL' else '' }}>General / Open</option>
+                                    <option value="OBC" {{ 'selected' if form_data.category == 'OBC' else '' }}>OBC (Other Backward Class)</option>
+                                    <option value="SC" {{ 'selected' if form_data.category == 'SC' else '' }}>SC (Scheduled Caste)</option>
+                                    <option value="ST" {{ 'selected' if form_data.category == 'ST' else '' }}>ST (Scheduled Tribe)</option>
+                                    <option value="EWS" {{ 'selected' if form_data.category == 'EWS' else '' }}>EWS (Economically Weaker Section)</option>
+                                    <option value="MINORITY" {{ 'selected' if form_data.category == 'MINORITY' else '' }}>Minority Community</option>
+                                </select>
+                            </div>
+
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-student" class="form-label">Student Status:</label>
+                                <select id="struct-student" name="student" class="form-select">
+                                    <option value="true" {{ 'selected' if form_data.student == 'true' else '' }}>Yes (Currently Enrolled Student)</option>
+                                    <option value="false" {{ 'selected' if form_data.student == 'false' else '' }}>No (Employed / Non-student / Other)</option>
+                                </select>
+                            </div>
+
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-gender" class="form-label">Gender (optional):</label>
+                                <select id="struct-gender" name="gender" class="form-select">
+                                    <option value="ALL" {{ 'selected' if form_data.gender == 'ALL' else '' }}>All / Any</option>
+                                    <option value="FEMALE" {{ 'selected' if form_data.gender == 'FEMALE' else '' }}>Female</option>
+                                    <option value="MALE" {{ 'selected' if form_data.gender == 'MALE' else '' }}>Male</option>
+                                    <option value="OTHER" {{ 'selected' if form_data.gender == 'OTHER' else '' }}>Other</option>
+                                </select>
+                            </div>
+
+                            <div class="col-sm-6 col-md-4">
+                                <label for="struct-state" class="form-label">State / UT (optional):</label>
+                                <input type="text" id="struct-state" name="state" class="form-control"
+                                    placeholder="e.g. Maharashtra, Delhi" value="{{ form_data.state }}">
+                            </div>
+                        </div>
+
+                        <div class="text-center text-md-end mt-4">
+                            <button type="submit" class="btn btn-primary-custom">
+                                🔍 Check Scheme Eligibility
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Missing Fields Notification -->
                 {% if missing_fields %}
-                <div class="alert alert-warning mt-3 mb-0 py-2 px-3 small d-flex align-items-center" role="alert">
-                    <div>
-                        ⚠️ <strong>Incomplete Details:</strong> Could not detect your <strong>{{ missing_fields|join(', ') }}</strong>. Please specify them for exact eligibility checks.
-                    </div>
+                <div class="alert alert-warning mt-3 mb-0 small" role="alert">
+                    <strong>⚠️ Incomplete Profile Details:</strong>
+                    Could not identify your <strong>{{ missing_fields|join(', ') }}</strong>.
+                    Please provide these attributes for accurate, legally compliant eligibility checks.
                 </div>
                 {% endif %}
 
-                {% if parsed_profile %}
-                <div class="mt-4 pt-3 border-top border-white-50">
-                    <p class="mb-2 small text-light text-uppercase fw-bold">Parsed Citizen Profile:</p>
-                    <div class="d-flex flex-wrap gap-2">
-                        <span class="parsed-badge">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
-                        <span class="parsed-badge">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
-                        <span class="parsed-badge">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
-                        <span class="parsed-badge">Student: <strong>{{ 'Yes' if parsed_profile.student is true else ('No' if parsed_profile.student is false else 'Not specified') }}</strong></span>
+                <!-- Extracted Profile Confirmation Pills -->
+                {% if parsed_profile and has_searched %}
+                <div class="pt-3 mt-3 border-top">
+                    <span class="text-muted small fw-bold text-uppercase d-block mb-2">Evaluated Citizen Profile:</span>
+                    <div class="profile-pill-container">
+                        <span class="profile-pill">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
+                        <span class="profile-pill">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
+                        <span class="profile-pill">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
+                        <span class="profile-pill">Student: <strong>{{ 'Yes' if parsed_profile.student is true else ('No' if parsed_profile.student is false else 'Not specified') }}</strong></span>
                         {% if parsed_profile.gender %}
-                        <span class="parsed-badge">Gender: <strong>{{ parsed_profile.gender }}</strong></span>
+                        <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender }}</strong></span>
                         {% endif %}
                         {% if parsed_profile.state %}
-                        <span class="parsed-badge">State: <strong>{{ parsed_profile.state }}</strong></span>
+                        <span class="profile-pill">State: <strong>{{ parsed_profile.state }}</strong></span>
                         {% endif %}
                     </div>
                 </div>
                 {% endif %}
-            </div>
+            </section>
 
-            {% if eligible %}
-            <div class="mt-4">
-                <h4 class="text-white mb-3">✅ Eligible Schemes ({{ eligible|length }})</h4>
+            <!-- Results Section -->
+            {% if has_searched %}
 
-                {% for s in eligible %}
-                <div class="scheme-card">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <div>
-                            <h5 class="mb-1 text-primary">{{ s.name }}</h5>
-                            <span class="badge bg-secondary">{{ s.type }}</span>
+                <!-- Case 1: Eligible Schemes Present -->
+                {% if eligible %}
+                <section aria-labelledby="eligible-schemes-heading" class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 id="eligible-schemes-heading" class="h4 mb-0 text-success fw-bold">
+                            ✅ Qualified Schemes ({{ eligible|length }})
+                        </h2>
+                        <small class="text-muted">Sorted by AI Match Priority</small>
+                    </div>
+
+                    {% for s in eligible %}
+                    <article class="scheme-card" aria-label="{{ s.name }}">
+                        <div class="scheme-card-header mb-2">
+                            <div>
+                                <h3 class="scheme-title">{{ s.name }}</h3>
+                                <span class="scheme-type-badge">{{ s.type }}</span>
+                            </div>
+                            <span class="score-badge" title="Statistical fit and socio-economic priority score">
+                                Match Score: {{ s.score }}%
+                            </span>
                         </div>
-                        <span class="badge bg-success fs-6">
-                            Fit Score: {{ s.score }}%
-                        </span>
-                    </div>
 
-                    <p class="mb-2 text-secondary">{{ s.description }}</p>
-                    <p class="mb-2 small"><strong>Required Documents:</strong> {{ s.documents }}</p>
+                        <p class="scheme-description">
+                            <strong>Benefits & Scope:</strong> {{ s.description }}
+                        </p>
 
-                    <div class="mt-3 p-2 bg-light rounded">
-                        <small class="fw-bold text-success d-block mb-1">Passed Criteria:</small>
-                        <ul class="mb-0 small text-success">
-                            {% for m in s.matched_reasons %}
-                            <li>✓ {{ m }}</li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-
-                    {% if s.official_url %}
-                    <div class="mt-3 text-end">
-                        <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary">
-                            Official Portal & Application ↗
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-
-                <div class="card card-glass p-3 mt-4">
-                    <h5 class="text-white text-center mb-3">Relevance & Eligibility Fit</h5>
-                    <canvas id="scoreChart"></canvas>
-                </div>
-
-                <script>
-                    const labels = [
-                        {% for s in eligible %}
-                            "{{ s.name }}",
-                        {% endfor %}
-                    ];
-
-                    const scores = [
-                        {% for s in eligible %}
-                            {{ s.score }},
-                        {% endfor %}
-                    ];
-
-                    new Chart(document.getElementById("scoreChart"), {
-                        type: 'bar',
-                        data: {
-                            labels: labels,
-                            datasets: [{
-                                label: 'Relevance Fit Score (%)',
-                                data: scores,
-                                backgroundColor: 'rgba(255, 193, 7, 0.85)',
-                                borderColor: 'rgba(255, 193, 7, 1)',
-                                borderWidth: 1,
-                                borderRadius: 6
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            scales: {
-                                y: {
-                                    beginAtZero: true,
-                                    max: 100,
-                                    ticks: { color: '#ffffff' },
-                                    grid: { color: 'rgba(255,255,255,0.1)' }
-                                },
-                                x: {
-                                    ticks: { color: '#ffffff' },
-                                    grid: { display: false }
-                                }
-                            },
-                            plugins: {
-                                legend: {
-                                    labels: { color: '#ffffff' }
-                                }
-                            }
-                        }
-                    });
-                </script>
-            </div>
-            {% endif %}
-
-            {% if not_eligible %}
-            <div class="mt-4">
-                <h4 class="text-white mb-3">❌ Ineligible Schemes ({{ not_eligible|length }})</h4>
-                {% for n in not_eligible %}
-                <div class="scheme-card bg-light">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <div>
-                            <h6 class="text-secondary fw-bold mb-1">{{ n.name }}</h6>
-                            <span class="badge bg-secondary small">{{ n.type }}</span>
+                        <div class="scheme-documents">
+                            <strong>Required Documents:</strong> {{ s.documents }}
                         </div>
-                        {% if n.official_url %}
-                        <a href="{{ n.official_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary">
-                            View Portal ↗
-                        </a>
+
+                        <div class="reasons-box-success mb-3">
+                            <strong class="d-block mb-1">Satisfied Eligibility Criteria:</strong>
+                            <ul class="reasons-list">
+                                {% for m in s.matched_reasons %}
+                                <li>✓ {{ m }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+
+                        {% if s.official_url %}
+                        <div class="text-end">
+                            <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
+                               aria-label="Apply or visit official site for {{ s.name }}">
+                                Apply / Official Portal ↗
+                            </a>
+                        </div>
                         {% endif %}
-                    </div>
+                    </article>
+                    {% endfor %}
 
-                    <div class="mb-2">
-                        <small class="fw-bold text-danger d-block mb-1">Disqualification Reasons:</small>
-                        <ul class="mb-0 text-danger small">
-                            {% for r in n.failed_reasons %}
-                            <li>✗ {{ r }}</li>
-                            {% endfor %}
-                        </ul>
+                    <!-- Chart Visualization of Ranking Scores -->
+                    <div class="chart-container-card mt-4">
+                        <h3 class="h5 text-center mb-3 text-secondary">Scheme Match Confidence Comparison</h3>
+                        <canvas id="scoreChart"
+                                data-labels='{{ eligible|map(attribute="name")|list|tojson }}'
+                                data-scores='{{ eligible|map(attribute="score")|list|tojson }}'
+                                aria-label="Bar chart showing match confidence scores across eligible government schemes"
+                                role="img">
+                        </canvas>
                     </div>
+                </section>
 
-                    {% if n.matched_reasons %}
-                    <div class="pt-2 border-top">
-                        <small class="text-muted d-block mb-1">Criteria Satisfied:</small>
-                        <ul class="mb-0 text-muted small">
-                            {% for m in n.matched_reasons %}
-                            <li>✓ {{ m }}</li>
-                            {% endfor %}
-                        </ul>
+                <!-- Case 2: Zero Eligible Schemes (Empty State) -->
+                {% else %}
+                <section class="empty-state-card mb-4" aria-label="No Results Found">
+                    <div class="empty-state-icon">🔍</div>
+                    <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>
+                    <p class="text-secondary max-w-lg mx-auto mb-3">
+                        Based on statutory criteria, none of the 25 central schemes currently match the evaluated profile.
+                        Try verifying your age bounds or adjusting income thresholds in the search form above.
+                    </p>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.scrollTo({top: 0, behavior: 'smooth'});">
+                        Modify Query
+                    </button>
+                </section>
+                {% endif %}
+
+                <!-- Collapsible Ineligible Schemes Section -->
+                {% if not_eligible %}
+                <section class="mt-4 mb-4" aria-labelledby="ineligible-heading">
+                    <div class="accordion accordion-custom" id="ineligibleAccordion">
+                        <div class="accordion-item">
+                            <h2 class="accordion-header" id="ineligible-heading">
+                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
+                                        data-bs-target="#collapseIneligible" aria-expanded="false"
+                                        aria-controls="collapseIneligible">
+                                    ❌ Ineligible Schemes ({{ not_eligible|length }}) — Click to view reasons
+                                </button>
+                            </h2>
+                            <div id="collapseIneligible" class="accordion-collapse collapse"
+                                 aria-labelledby="ineligible-heading" data-bs-parent="#ineligibleAccordion">
+                                <div class="accordion-body bg-light p-3">
+                                    {% for n in not_eligible %}
+                                    <div class="scheme-card bg-white p-3 mb-3">
+                                        <div class="d-flex justify-content-between align-items-start mb-2">
+                                            <div>
+                                                <h4 class="h6 fw-bold mb-1 text-secondary">{{ n.name }}</h4>
+                                                <span class="badge bg-secondary small">{{ n.type }}</span>
+                                            </div>
+                                            {% if n.official_url %}
+                                            <a href="{{ n.official_url }}" target="_blank" rel="noopener noreferrer"
+                                               class="btn btn-sm btn-outline-secondary">
+                                                Portal ↗
+                                            </a>
+                                            {% endif %}
+                                        </div>
+
+                                        <p class="text-secondary small mb-2">{{ n.description }}</p>
+
+                                        <div class="reasons-box-danger mb-2">
+                                            <strong class="d-block mb-1">Disqualification Reasons:</strong>
+                                            <ul class="reasons-list">
+                                                {% for r in n.failed_reasons %}
+                                                <li>✗ {{ r }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        </div>
+
+                                        {% if n.matched_reasons %}
+                                        <div class="small text-muted pt-2 border-top">
+                                            <strong>Satisfied Criteria:</strong>
+                                            <ul class="reasons-list">
+                                                {% for m in n.matched_reasons %}
+                                                <li>✓ {{ m }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        </div>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
+                </section>
+                {% endif %}
+
             {% endif %}
 
-            <footer class="text-center mt-5">
-                © 2026 AI Government Scheme Finder | Production-Style Modular Architecture 🇮🇳
+            <!-- Clean Footer -->
+            <footer class="text-center">
+                <p class="mb-1">© 2026 AI Government Scheme Finder | Indian Civic Technology Platform</p>
+                <p class="small text-muted mb-0">Deterministic Rule Engine verified with Scikit-Learn Match Confidence Ranking.</p>
             </footer>
 
         </div>
     </div>
 </div>
+
+<!-- External JS Bundle (Bootstrap + Custom Controller) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

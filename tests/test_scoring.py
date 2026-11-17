@@ -101,3 +101,4 @@ def test_score_results_sorting(sample_user, sample_scheme):
     assert len(scored) == 2
     assert scored[0].score >= scored[1].score
     assert scored[0].score > 0.0
+
