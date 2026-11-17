@@ -1,32 +1,65 @@
 """HTTP routing and request handling layer.
 
-Coordinates HTTP requests with domain services, supporting both natural language
-freeform queries and structured field-based citizen profiles.
+Coordinates HTTP requests with domain services, providing both server-rendered
+HTML views with CSRF security and a public REST JSON API endpoint with Pydantic validation.
 """
 
 from __future__ import annotations
 
+import datetime
+import logging
 from typing import Any
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from pydantic import ValidationError
 
+from app import csrf
+from app.config import config
 from app.models import UserProfile
+from app.schemas import (
+    IneligibleSchemeItem,
+    RecommendationRequest,
+    RecommendationResponse,
+    SchemeResultItem,
+)
 from app.services.eligibility import evaluate_all, load_schemes
 from app.services.parser import parse_user_input
 from app.services.scoring import default_scorer
 
+logger = logging.getLogger("scheme_finder.routes")
 main_bp = Blueprint("main", __name__)
 
+
+# ---------------------------------------------------------------------------
+# Health Probe
+# ---------------------------------------------------------------------------
 
 @main_bp.route("/health", methods=["GET"])
 def health_check() -> Any:
     """Service health and liveness probe.
 
     Returns:
-        JSON status response with HTTP 200.
+        JSON status response with HTTP 200 containing model and catalog diagnostics.
     """
-    return jsonify({"status": "healthy", "service": "scheme_finder"}), 200
+    try:
+        schemes = load_schemes()
+        schemes_count = len(schemes)
+    except Exception:
+        schemes_count = 0
 
+    return jsonify({
+        "status": "healthy",
+        "service": "scheme_finder",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "model_loaded": default_scorer.model is not None,
+        "model_version": default_scorer.metadata.get("version", "1.0.0"),
+        "schemes_catalog_count": schemes_count,
+    }), 200
+
+
+# ---------------------------------------------------------------------------
+# Server-Side HTML Rendering (Web Interface)
+# ---------------------------------------------------------------------------
 
 @main_bp.route("/", methods=["GET", "POST"])
 def index() -> str:
@@ -58,13 +91,18 @@ def index() -> str:
         active_tab = request.form.get("form_type", "nlp")
 
         if active_tab == "structured":
-            # Extract structured form fields
+            # Extract and validate structured form inputs
             age_raw = request.form.get("age", "").strip()
             income_raw = request.form.get("income", "").strip()
             cat_raw = request.form.get("category", "").strip().upper()
             student_raw = request.form.get("student", "").strip().lower()
             gender_raw = request.form.get("gender", "ALL").strip().upper()
             state_raw = request.form.get("state", "ALL").strip().title()
+
+            # Length bounds checking
+            if len(cat_raw) > 50 or len(state_raw) > 100:
+                logger.warning("Structured input exceeded maximum length bounds")
+                abort(400, description="Input string length exceeds permitted limits.")
 
             form_data = {
                 "age": age_raw,
@@ -75,8 +113,9 @@ def index() -> str:
                 "state": state_raw,
             }
 
-            age = int(age_raw) if age_raw.isdigit() else None
-            income = int(income_raw.replace(",", "")) if income_raw.replace(",", "").isdigit() else None
+            age = int(age_raw) if (age_raw.isdigit() and 0 <= int(age_raw) <= 120) else None
+            clean_income = income_raw.replace(",", "")
+            income = int(clean_income) if (clean_income.isdigit() and 0 <= int(clean_income) <= 100_000_000) else None
             student = True if student_raw in ("true", "yes", "1") else (False if student_raw in ("false", "no", "0") else None)
             category = cat_raw if cat_raw and cat_raw != "ANY" else None
             gender = gender_raw if gender_raw and gender_raw != "ALL" else None
@@ -102,11 +141,15 @@ def index() -> str:
                 missing_fields.append("category")
 
         else:
-            # Process free-text NLP input
+            # Freeform text validation
             user_query = request.form.get("details", "").strip()
+            if len(user_query) > config.MAX_QUERY_LENGTH:
+                logger.warning("Query length %d exceeds max %d", len(user_query), config.MAX_QUERY_LENGTH)
+                abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
+
             user, missing_fields = parse_user_input(user_query)
 
-        # Profile view model for UI badges
+        # Profile view model for confirmation pills
         parsed_profile = {
             "age": user.age,
             "income": user.income,
@@ -120,6 +163,15 @@ def index() -> str:
         schemes = load_schemes()
         eligible_res, not_eligible_res = evaluate_all(user, schemes)
         scored_eligible = default_scorer.score_results(user, eligible_res)
+
+        logger.info(
+            "Evaluation complete: %d qualified, %d disqualified for user (age=%s, inc=%s, cat=%s)",
+            len(scored_eligible),
+            len(not_eligible_res),
+            user.age,
+            user.income,
+            user.category,
+        )
 
         eligible_view = [
             {
@@ -159,3 +211,122 @@ def index() -> str:
         active_tab=active_tab,
         form_data=form_data,
     )
+
+
+# ---------------------------------------------------------------------------
+# JSON REST API (POST /api/recommend)
+# ---------------------------------------------------------------------------
+
+@main_bp.route("/api/recommend", methods=["POST"])
+@csrf.exempt
+def api_recommend() -> Any:
+    """Recommend government schemes for a citizen profile via JSON API.
+
+    Exempted from CSRF verification for programmatic client access.
+    Validates JSON request payload using Pydantic RecommendationRequest.
+
+    Request JSON Example:
+        {
+            "query": "I am 22 years old student, income 2.5 lakh, OBC category"
+        }
+        OR
+        {
+            "age": 22,
+            "income": 250000,
+            "category": "OBC",
+            "student": true,
+            "gender": "FEMALE",
+            "state": "Maharashtra"
+        }
+
+    Returns:
+        JSON response conforming to RecommendationResponse schema (HTTP 200),
+        or HTTP 400 on validation failure.
+    """
+    if not request.is_json:
+        return jsonify({"error": "Bad Request", "message": "Content-Type must be application/json"}), 400
+
+    raw_json = request.get_json(silent=True)
+    if raw_json is None:
+        return jsonify({"error": "Bad Request", "message": "Invalid JSON body provided."}), 400
+
+    try:
+        req = RecommendationRequest.model_validate(raw_json)
+    except ValidationError as e:
+        logger.warning("API validation error: %s", e)
+        return jsonify({
+            "error": "Validation Error",
+            "message": "Invalid request parameters.",
+            "details": e.errors(),
+        }), 400
+
+    # Determine whether request is NLP-driven or structured
+    missing_fields: list[str] = []
+    if req.query:
+        user, missing_fields = parse_user_input(req.query)
+    else:
+        user = UserProfile(
+            age=req.age,
+            income=req.income,
+            student=req.student,
+            category=req.category or "GENERAL",
+            gender=req.gender,
+            state=req.state,
+            raw_text="API structured request",
+        )
+        if req.age is None:
+            missing_fields.append("age")
+        if req.income is None:
+            missing_fields.append("annual income")
+        if req.student is None:
+            missing_fields.append("student status")
+        if req.category is None:
+            missing_fields.append("category")
+
+    # Evaluate schemes
+    schemes = load_schemes()
+    eligible_res, not_eligible_res = evaluate_all(user, schemes)
+    scored_eligible = default_scorer.score_results(user, eligible_res)
+
+    eligible_items = [
+        SchemeResultItem(
+            name=r.scheme.name,
+            type=r.scheme.scheme_type,
+            score=r.score,
+            description=r.scheme.description,
+            official_url=r.scheme.official_url,
+            required_documents=r.scheme.documents,
+            matched_criteria=r.matched_reasons,
+        ).model_dump()
+        for r in scored_eligible
+    ]
+
+    ineligible_items = [
+        IneligibleSchemeItem(
+            name=r.scheme.name,
+            type=r.scheme.scheme_type,
+            official_url=r.scheme.official_url,
+            disqualification_reasons=r.failed_reasons,
+            matched_criteria=r.matched_reasons,
+        ).model_dump()
+        for r in not_eligible_res
+    ]
+
+    response_data = RecommendationResponse(
+        status="success",
+        citizen_profile={
+            "age": user.age,
+            "income": user.income,
+            "student": user.student,
+            "category": user.category,
+            "gender": user.gender,
+            "state": user.state,
+        },
+        missing_fields=missing_fields,
+        total_eligible=len(eligible_items),
+        total_ineligible=len(ineligible_items),
+        eligible_schemes=eligible_items,
+        ineligible_schemes=ineligible_items,
+    )
+
+    return jsonify(response_data.model_dump()), 200

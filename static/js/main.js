@@ -146,3 +146,4 @@ function initScoreChart() {
         console.warn("Could not initialize Scheme Chart:", e);
     }
 }
+

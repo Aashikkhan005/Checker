@@ -1,12 +1,12 @@
-"""Pydantic validation schemas for scheme data integrity.
+"""Pydantic validation schemas for scheme data integrity and API contracts.
 
 Enforces strict type constraints, reasonable boundary conditions, and required
-metadata across all government scheme definitions at application startup.
+metadata across government scheme definitions and external REST API payloads.
 """
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -38,3 +38,60 @@ class SchemeSchema(BaseModel):
             raise ValueError(f"max_age ({max_age}) cannot be less than min_age ({min_age})")
         return max_age
 
+
+class RecommendationRequest(BaseModel):
+    """Input payload contract for the POST /api/recommend endpoint.
+
+    Supports either a freeform query string OR structured demographic fields.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Freeform natural language query
+    query: Optional[str] = Field(
+        default=None,
+        max_length=1000,
+        description="Freeform citizen query in natural language (max 1000 characters)",
+    )
+
+    # Structured fields
+    age: Optional[int] = Field(default=None, ge=0, le=120, description="Candidate age in years")
+    income: Optional[int] = Field(default=None, ge=0, le=100_000_000, description="Household annual income in INR")
+    category: Optional[str] = Field(default=None, max_length=50, description="Reservation category (General, OBC, SC, ST, EWS, Minority)")
+    student: Optional[bool] = Field(default=None, description="Whether currently an enrolled student")
+    gender: Optional[str] = Field(default=None, max_length=20, description="Candidate gender (FEMALE, MALE, OTHER)")
+    state: Optional[str] = Field(default=None, max_length=50, description="State or Union Territory of residence")
+
+
+class SchemeResultItem(BaseModel):
+    """Schema for individual scheme recommendations returned by the API."""
+
+    name: str
+    type: str
+    score: float
+    description: str
+    official_url: str
+    required_documents: list[str]
+    matched_criteria: list[str] = Field(default_factory=list)
+
+
+class IneligibleSchemeItem(BaseModel):
+    """Schema for disqualified schemes returned in API response."""
+
+    name: str
+    type: str
+    official_url: str
+    disqualification_reasons: list[str]
+    matched_criteria: list[str] = Field(default_factory=list)
+
+
+class RecommendationResponse(BaseModel):
+    """Structured response payload returned by POST /api/recommend."""
+
+    status: str
+    citizen_profile: dict[str, Any]
+    missing_fields: list[str]
+    total_eligible: int
+    total_ineligible: int
+    eligible_schemes: list[SchemeResultItem]
+    ineligible_schemes: list[IneligibleSchemeItem]

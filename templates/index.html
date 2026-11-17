@@ -49,16 +49,17 @@
                 <!-- 1. Free-Text Natural Language Input Pane -->
                 <div id="tab-nlp-pane" class="{{ '' if active_tab == 'nlp' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-nlp-btn">
                     <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="form_type" value="nlp">
                         <div class="mb-3">
                             <label for="nlp-details" class="form-label">
                                 Describe your situation in plain English:
                             </label>
-                            <textarea id="nlp-details" name="details" class="form-control" rows="3"
+                            <textarea id="nlp-details" name="details" class="form-control" rows="3" maxlength="1000"
                                 placeholder="Example: I am a 22-year-old female student from Maharashtra, family income 2.5 lakh, OBC category"
                                 required>{{ user_query }}</textarea>
                             <div class="form-text">
-                                Mention your age, household income, category (General, OBC, SC, ST, EWS, Minority), and student status.
+                                Mention your age, household income, category (General, OBC, SC, ST, EWS, Minority), and student status (Max 1000 characters).
                             </div>
                         </div>
 
@@ -73,6 +74,7 @@
                 <!-- 2. Structured Form Input Pane -->
                 <div id="tab-structured-pane" class="{{ '' if active_tab == 'structured' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-structured-btn">
                     <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="form_type" value="structured">
                         <div class="row g-3">
                             <div class="col-sm-6 col-md-4">
@@ -83,7 +85,7 @@
 
                             <div class="col-sm-6 col-md-4">
                                 <label for="struct-income" class="form-label">Annual Income (₹):</label>
-                                <input type="text" id="struct-income" name="income" class="form-control"
+                                <input type="text" id="struct-income" name="income" class="form-control" maxlength="20"
                                     placeholder="e.g. 250000" value="{{ form_data.income }}">
                             </div>
 
@@ -119,7 +121,7 @@
 
                             <div class="col-sm-6 col-md-4">
                                 <label for="struct-state" class="form-label">State / UT (optional):</label>
-                                <input type="text" id="struct-state" name="state" class="form-control"
+                                <input type="text" id="struct-state" name="state" class="form-control" maxlength="50"
                                     placeholder="e.g. Maharashtra, Delhi" value="{{ form_data.state }}">
                             </div>
                         </div>

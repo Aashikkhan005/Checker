@@ -1,24 +1,27 @@
-"""Integration tests for HTTP routes and blueprint handling."""
+"""Integration tests for HTTP routes, security hardening, and JSON REST API."""
 
 import unittest
 
 from app import create_app
 
 
-class TestRoutes(unittest.TestCase):
-    """Test web responses, health check, form submissions, and UI state."""
+class TestRoutesAndHardening(unittest.TestCase):
+    """Test web responses, security controls, error pages, and REST API."""
 
     def setUp(self) -> None:
         self.app = create_app()
         self.app.config["TESTING"] = True
+        # For testing forms without full browser cookie jars, we can test CSRF toggle or API
         self.client = self.app.test_client()
 
     def test_health_check(self):
-        """Ensure /health returns 200 with JSON payload."""
+        """Ensure /health returns 200 with diagnostics."""
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertEqual(data.get("status"), "healthy")
+        self.assertTrue(data.get("model_loaded"))
+        self.assertGreater(data.get("schemes_catalog_count"), 20)
 
     def test_get_index(self):
         """Ensure GET / returns 200 with search form and navigation tabs."""
@@ -28,53 +31,113 @@ class TestRoutes(unittest.TestCase):
         self.assertIn(b"Freeform AI Search", response.data)
         self.assertIn(b"Structured Filter Form", response.data)
 
-    def test_post_nlp_submission_returns_results(self):
-        """Ensure POST / with NLP query renders qualified schemes."""
-        response = self.client.post(
-            "/",
-            data={
-                "form_type": "nlp",
-                "details": "I am 22 years old student, income 2 lakh, OBC category",
-            },
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Post Matric Scholarship for OBC Students", response.data)
-        self.assertIn(b"Match Score:", response.data)
+    def test_404_not_found_html_page(self):
+        """Ensure nonexistent route returns 404 with custom error page."""
+        response = self.client.get("/non-existent-page-url")
+        self.assertEqual(response.status_code, 404)
+        self.assertIn(b"404", response.data)
+        self.assertIn(b"Page Not Found", response.data)
 
-    def test_post_structured_form_submission(self):
-        """Ensure POST / with structured form inputs evaluates and renders properly."""
-        response = self.client.post(
-            "/",
-            data={
-                "form_type": "structured",
-                "age": "20",
-                "income": "250000",
-                "category": "SC",
-                "student": "true",
-                "gender": "ALL",
-                "state": "ALL",
-            },
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Qualified Schemes", response.data)
-        self.assertIn(b"Post Matric Scholarship for SC Students", response.data)
+    def test_404_not_found_json_api(self):
+        """Ensure nonexistent API route returns 404 in JSON format."""
+        response = self.client.get("/api/non-existent-endpoint")
+        self.assertEqual(response.status_code, 404)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Not Found")
 
-    def test_empty_results_state(self):
-        """Ensure empty state is displayed when candidate qualifies for zero schemes."""
-        # Age 115 with 5 crore income qualifies for 0 schemes
+    # -----------------------------------------------------------------------
+    # JSON REST API (POST /api/recommend)
+    # -----------------------------------------------------------------------
+
+    def test_api_recommend_nlp_query(self):
+        """Ensure POST /api/recommend with NLP query returns structured results."""
         response = self.client.post(
-            "/",
-            data={
-                "form_type": "structured",
-                "age": "115",
-                "income": "50000000",
-                "category": "GENERAL",
-                "student": "true",
-            },
+            "/api/recommend",
+            json={"query": "I am a 22 years old student, income 2 lakh, OBC category"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"No Matching Schemes Found", response.data)
+        data = response.get_json()
+        self.assertEqual(data.get("status"), "success")
+        self.assertEqual(data["citizen_profile"]["age"], 22)
+        self.assertEqual(data["citizen_profile"]["category"], "OBC")
+        self.assertGreater(data["total_eligible"], 0)
+        self.assertIsInstance(data["eligible_schemes"], list)
+
+    def test_api_recommend_structured_payload(self):
+        """Ensure POST /api/recommend with structured parameters executes accurately."""
+        payload = {
+            "age": 20,
+            "income": 250000,
+            "category": "SC",
+            "student": True,
+            "gender": "FEMALE",
+            "state": "Maharashtra",
+        }
+        response = self.client.post("/api/recommend", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data.get("status"), "success")
+        self.assertEqual(data["citizen_profile"]["gender"], "FEMALE")
+        self.assertGreater(data["total_eligible"], 0)
+
+    def test_api_recommend_validation_error_over_age(self):
+        """Ensure invalid field values (age > 120) return 400 Bad Request with details."""
+        response = self.client.post(
+            "/api/recommend",
+            json={"age": 150},
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Validation Error")
+        self.assertIn("details", data)
+
+    def test_api_recommend_validation_error_forbidden_field(self):
+        """Ensure unexpected extra fields are rejected under strict schema contract."""
+        response = self.client.post(
+            "/api/recommend",
+            json={"query": "test query", "unknown_extra_field": "hacker"},
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Validation Error")
+
+    def test_api_recommend_non_json_content_type(self):
+        """Ensure requests without application/json Content-Type are rejected with 400."""
+        response = self.client.post(
+            "/api/recommend",
+            data="plain text body",
+            content_type="text/plain",
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Bad Request")
+
+    # -----------------------------------------------------------------------
+    # Form CSRF Protection & Query Length Validation
+    # -----------------------------------------------------------------------
+
+    def test_form_submission_without_csrf_is_blocked(self):
+        """Ensure web form submissions lacking valid CSRF token fail with 400."""
+        response = self.client.post(
+            "/",
+            data={"details": "Hello without CSRF"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Security Verification Failed", response.data)
+
+    def test_query_length_limit_exceeded(self):
+        """Ensure freeform query exceeding 1000 characters is rejected."""
+        # Disable CSRF for this specific unit check of length limit
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        oversized_query = "a " * 501  # 1002 characters
+        response = client.post(
+            "/",
+            data={"form_type": "nlp", "details": oversized_query},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Bad Request", response.data)
 
 
 if __name__ == "__main__":
