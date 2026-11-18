@@ -182,7 +182,7 @@ def test_production_guard_permits_strong_secret_key() -> None:
 
 
 def test_security_headers_present_on_response(client) -> None:
-    """Verify Talisman injects CSP, X-Content-Type-Options, X-Frame-Options."""
+    """Verify Talisman injects CSP, X-Content-Type-Options, X-Frame-Options, and Permissions-Policy."""
     res = client.get("/")
     assert res.status_code == 200
 
@@ -190,8 +190,8 @@ def test_security_headers_present_on_response(client) -> None:
     assert "Content-Security-Policy" in headers
     csp = headers["Content-Security-Policy"]
 
-    # Verify no unsafe-inline in script-src and nonce is present
-    assert "script-src 'self' https://cdn.jsdelivr.net 'nonce-" in csp
+    # Verify script-src has 'self' and nonce, but NO unsafe-inline
+    assert "script-src 'self' 'nonce-" in csp
     assert "'unsafe-inline'" not in csp.split("script-src")[1].split(";")[0]
 
     # Verify frame-ancestors 'none' and other security headers
@@ -199,6 +199,40 @@ def test_security_headers_present_on_response(client) -> None:
     assert headers.get("X-Content-Type-Options") == "nosniff"
     assert headers.get("X-Frame-Options") == "DENY"
     assert headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+    # Verify Permissions-Policy is set explicitly without unrecognised browsing-topics
+    perm_policy = headers.get("Permissions-Policy", "")
+    assert "geolocation=()" in perm_policy
+    assert "camera=()" in perm_policy
+    assert "microphone=()" in perm_policy
+    assert "browsing-topics" not in perm_policy
+
+
+def test_csp_header_contains_no_external_hosts(client) -> None:
+    """Verify CSP header strictly restricts all directives to 'self' with zero external CDNs or hosts."""
+    res = client.get("/")
+    assert res.status_code == 200
+
+    csp = res.headers.get("Content-Security-Policy", "")
+    assert csp, "Content-Security-Policy header is missing"
+
+    # Ensure no external hosts or protocol prefixes exist anywhere in the policy
+    assert "cdn.jsdelivr.net" not in csp
+    assert "http://" not in csp
+    assert "https://" not in csp
+
+    # Ensure style-src, font-src, connect-src only permit 'self'
+    for directive in csp.split(";"):
+        directive = directive.strip()
+        if not directive:
+            continue
+        parts = directive.split()
+        name, sources = parts[0], parts[1:]
+        if name in ("style-src", "font-src", "connect-src"):
+            assert sources == ["'self'"], f"Directive {name} allows non-self source: {sources}"
+        elif name == "script-src":
+            for src in sources:
+                assert src == "'self'" or src.startswith("'nonce-"), f"script-src has disallowed source: {src}"
 
 
 # ---------------------------------------------------------------------------

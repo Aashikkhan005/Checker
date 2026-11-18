@@ -185,13 +185,13 @@ def create_app(cfg: Config | None = None) -> Flask:
             x_prefix=app_config.TRUSTED_PROXY_COUNT,
         )
 
-    # Content Security Policy (Strict allow-list, nonces for scripts, no unsafe-inline for scripts)
+    # Content Security Policy (Strict local 'self' policy with script nonces; zero external CDNs)
     csp: dict[str, Any] = {
         "default-src": "'self'",
-        "style-src": ["'self'", "https://cdn.jsdelivr.net"],
-        "script-src": ["'self'", "https://cdn.jsdelivr.net"],
-        "img-src": ["'self'", "data:", "https:"],
-        "font-src": ["'self'", "https://cdn.jsdelivr.net"],
+        "style-src": ["'self'"],
+        "script-src": ["'self'"],
+        "img-src": ["'self'", "data:"],
+        "font-src": ["'self'"],
         "connect-src": "'self'",
         "frame-ancestors": "'none'",
         "object-src": "'none'",
@@ -199,15 +199,23 @@ def create_app(cfg: Config | None = None) -> Flask:
         "form-action": "'self'",
     }
 
+    # Explicit Permissions-Policy omitting unrecognised features (e.g. browsing-topics)
+    permissions_policy: dict[str, str] = {
+        "geolocation": "()",
+        "camera": "()",
+        "microphone": "()",
+    }
+
     Talisman(
         app,
         content_security_policy=csp,
         content_security_policy_nonce_in=["script-src"],
+        permissions_policy=permissions_policy,
         force_https=app_config.FORCE_HTTPS,
         frame_options="DENY",
         referrer_policy="strict-origin-when-cross-origin",
         x_content_type_options=True,
-        session_cookie_secure=app_config.IS_PRODUCTION,
+        session_cookie_secure=app_config.is_production,
         session_cookie_http_only=True,
         session_cookie_samesite="Lax",
     )
@@ -222,7 +230,7 @@ def create_app(cfg: Config | None = None) -> Flask:
     @app.template_filter("safe_markdown")
     def safe_markdown_filter(text: str | None) -> Markup:
         # Safe: sanitize_markdown() allow-lists tags and strips everything else.
-        return Markup(sanitize_markdown(text or ""))
+        return Markup(sanitize_markdown(text or ""))  # nosec B704
 
     @app.template_filter("safe_text")
     def safe_text_filter(text: str | None) -> str:
