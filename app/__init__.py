@@ -221,7 +221,8 @@ def create_app(cfg: Config | None = None) -> Flask:
     # Custom Jinja filters for content sanitization and safe link rendering
     @app.template_filter("safe_markdown")
     def safe_markdown_filter(text: str | None) -> Markup:
-        return Markup(sanitize_markdown(text or ""))  # nosec B704
+        # Safe: sanitize_markdown() allow-lists tags and strips everything else.
+        return Markup(sanitize_markdown(text or ""))
 
     @app.template_filter("safe_text")
     def safe_text_filter(text: str | None) -> str:
