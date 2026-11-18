@@ -7,7 +7,20 @@ document.addEventListener("DOMContentLoaded", function () {
     initFormTabs();
     initSubmitLoadingState();
     initScoreChart();
+    initModifyQueryButton();
 });
+
+/**
+ * Handle Modify Query smooth scroll button without inline onclick handlers
+ */
+function initModifyQueryButton() {
+    const modifyBtn = document.getElementById("modify-query-btn");
+    if (modifyBtn) {
+        modifyBtn.addEventListener("click", function () {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+    }
+}
 
 /**
  * Handle switching between NLP Free-Text Search and Structured Filter Form

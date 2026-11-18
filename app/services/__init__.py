@@ -1,4 +1,4 @@
-"""Services package exposing parser, eligibility rule engine, and scoring interfaces."""
+"""Services package exposing parser, eligibility rule engine, scoring, and security sanitization."""
 
 from app.services.eligibility import (
     AgeRule,
@@ -16,6 +16,13 @@ from app.services.eligibility import (
     load_schemes,
 )
 from app.services.parser import parse_user_input
+from app.services.sanitizer import (
+    decode_html_entities_stable,
+    normalize_linebreaks,
+    sanitize_markdown,
+    sanitize_plain_text,
+    sanitize_url,
+)
 from app.services.scoring import SchemeScorer, default_scorer
 
 __all__ = [
@@ -35,4 +42,9 @@ __all__ = [
     "parse_user_input",
     "SchemeScorer",
     "default_scorer",
+    "decode_html_entities_stable",
+    "normalize_linebreaks",
+    "sanitize_markdown",
+    "sanitize_plain_text",
+    "sanitize_url",
 ]

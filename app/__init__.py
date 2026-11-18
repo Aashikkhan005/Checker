@@ -1,23 +1,38 @@
 """Flask Application Factory package.
 
 Initializes the application instance, binds blueprints, configures structured logging,
-and activates CSRF protection and centralized error handling.
+and activates CSRF protection, Talisman security headers, rate limiting, and centralized error handling.
 """
 
 from __future__ import annotations
 
+import datetime
 import logging
 import sys
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from markupsafe import Markup
 
-from app.config import Config
+from app.config import DEFAULT_DEV_SECRET, Config
 from app.config import config as default_config
+from app.services.sanitizer import (
+    sanitize_markdown,
+    sanitize_plain_text,
+    sanitize_url,
+)
 
-# Global CSRF protector instance
+# Global extensions
 csrf = CSRFProtect()
+limiter = Limiter(
+    key_func=get_remote_address,
+    default_limits=[default_config.RATE_LIMIT_DEFAULT],
+    storage_uri="memory://",
+)
 logger = logging.getLogger("scheme_finder")
 
 
@@ -74,9 +89,41 @@ def register_error_handlers(app: Flask) -> None:
             error_message="The page or endpoint you are looking for does not exist.",
         ), 404
 
+    @app.errorhandler(413)
+    def request_entity_too_large(error: Any):
+        logger.warning("Request body exceeded maximum content length on %s: %s", request.path, error)
+        if is_api_request():
+            return jsonify(
+                {"error": "Payload Too Large", "message": "Request body size exceeds maximum limit of 1 MB."}
+            ), 413
+        return render_template(
+            "error.html",
+            error_code=413,
+            error_title="Payload Too Large",
+            error_message="The submitted data is too large. The maximum permitted request body size is 1 MB.",
+        ), 413
+
+    @app.errorhandler(429)
+    def ratelimit_exceeded(error: Any):
+        logger.warning("Rate limit exceeded on %s: %s", request.path, error)
+        if is_api_request():
+            return jsonify(
+                {
+                    "error": "Too Many Requests",
+                    "message": "Rate limit exceeded (30 requests per minute). Please try again shortly.",
+                }
+            ), 429
+        return render_template(
+            "error.html",
+            error_code=429,
+            error_title="Too Many Requests",
+            error_message="You have submitted too many requests in a short time. Please wait a minute and try again.",
+        ), 429
+
     @app.errorhandler(500)
     def internal_server_error(error: Any):
-        logger.error("Internal Server Error (500) on %s: %s", request.path, error, exc_info=True)
+        # Never leak secrets or stack traces to end users
+        logger.error("Internal Server Error (500) on %s", request.path, exc_info=True)
         if is_api_request():
             return jsonify({"error": "Internal Server Error", "message": "An unexpected server error occurred."}), 500
         return render_template(
@@ -98,6 +145,13 @@ def create_app(cfg: Config | None = None) -> Flask:
     """
     app_config = cfg or default_config
 
+    # Production startup security guard
+    if app_config.is_production and (not app_config.SECRET_KEY or app_config.SECRET_KEY == DEFAULT_DEV_SECRET):
+        raise RuntimeError(
+            "FATAL: Application running in production (APP_ENV=production) without a secure SECRET_KEY. "
+            "Please provide a strong SECRET_KEY environment variable."
+        )
+
     # Initialize structured logging
     setup_logging(app_config.LOG_LEVEL)
 
@@ -113,10 +167,69 @@ def create_app(cfg: Config | None = None) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = app_config.MAX_CONTENT_LENGTH
     app.config["WTF_CSRF_ENABLED"] = app_config.WTF_CSRF_ENABLED
     app.config["WTF_CSRF_TIME_LIMIT"] = app_config.WTF_CSRF_TIME_LIMIT
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SECURE"] = app_config.IS_PRODUCTION
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=2)
     app.config["APP_CONFIG"] = app_config
+
+    # Apply ProxyFix when running behind reverse proxies (Render / Hugging Face Spaces / Nginx)
+    if app_config.TRUSTED_PROXY_COUNT > 0:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(  # type: ignore[method-assign]
+            app.wsgi_app,
+            x_for=app_config.TRUSTED_PROXY_COUNT,
+            x_proto=app_config.TRUSTED_PROXY_COUNT,
+            x_host=app_config.TRUSTED_PROXY_COUNT,
+            x_prefix=app_config.TRUSTED_PROXY_COUNT,
+        )
+
+    # Content Security Policy (Strict allow-list, nonces for scripts, no unsafe-inline for scripts)
+    csp: dict[str, Any] = {
+        "default-src": "'self'",
+        "style-src": ["'self'", "https://cdn.jsdelivr.net"],
+        "script-src": ["'self'", "https://cdn.jsdelivr.net"],
+        "img-src": ["'self'", "data:", "https:"],
+        "font-src": ["'self'", "https://cdn.jsdelivr.net"],
+        "connect-src": "'self'",
+        "frame-ancestors": "'none'",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'self'",
+    }
+
+    Talisman(
+        app,
+        content_security_policy=csp,
+        content_security_policy_nonce_in=["script-src"],
+        force_https=app_config.FORCE_HTTPS,
+        frame_options="DENY",
+        referrer_policy="strict-origin-when-cross-origin",
+        x_content_type_options=True,
+        session_cookie_secure=app_config.IS_PRODUCTION,
+        session_cookie_http_only=True,
+        session_cookie_samesite="Lax",
+    )
 
     # Initialize CSRF Protection
     csrf.init_app(app)
+
+    # Initialize Rate Limiter
+    limiter.init_app(app)
+
+    # Custom Jinja filters for content sanitization and safe link rendering
+    @app.template_filter("safe_markdown")
+    def safe_markdown_filter(text: str | None) -> Markup:
+        return Markup(sanitize_markdown(text or ""))  # nosec B704
+
+    @app.template_filter("safe_text")
+    def safe_text_filter(text: str | None) -> str:
+        return sanitize_plain_text(text or "")
+
+    @app.template_filter("safe_url")
+    def safe_url_filter(url: str | None) -> str | None:
+        return sanitize_url(url)
 
     # Register blueprints (imported here to avoid circular dependencies)
     from app.routes import main_bp
@@ -126,5 +239,5 @@ def create_app(cfg: Config | None = None) -> Flask:
     # Register error handlers
     register_error_handlers(app)
 
-    logger.info("Application successfully initialized (debug=%s, log_level=%s)", app_config.DEBUG, app_config.LOG_LEVEL)
+    logger.info("Application successfully initialized (env=%s, debug=%s)", app_config.APP_ENV, app_config.DEBUG)
     return app

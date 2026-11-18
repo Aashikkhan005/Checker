@@ -38,11 +38,19 @@ jobs:
 
       - name: Run Mypy Static Type Checking
         run: |
-          mypy app
+          mypy app scripts
+
+      - name: Run Bandit Security Analysis
+        run: |
+          bandit -r app scripts ml
+
+      - name: Run Dependency Vulnerability Audit
+        run: |
+          pip-audit -r requirements.txt
 
       - name: Run Pytest with 80%+ Coverage
         env:
+          APP_ENV: testing
           SECRET_KEY: test-ci-secret-key-for-workflow-runs
         run: |
           pytest --cov=app --cov-report=term-missing --cov-fail-under=80
-

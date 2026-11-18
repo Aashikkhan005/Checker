@@ -154,18 +154,6 @@ class SchemeScorer:
     def _load_model(self) -> object | None:
         """Safely load joblib trained model once at startup."""
         if not self.model_path.exists():
-            # Check for legacy .pkl fallback if .joblib not yet trained
-            pkl_fallback = self.model_path.with_suffix(".pkl")
-            if pkl_fallback.exists():
-                try:
-                    import pickle
-
-                    with pkl_fallback.open("rb") as f:
-                        logger.info("Loaded legacy pickle model from %s", pkl_fallback)
-                        return cast(object, pickle.load(f))
-                except Exception:
-                    pass
-
             logger.info("ML model file not found at %s. Using heuristic fallback.", self.model_path)
             return None
 

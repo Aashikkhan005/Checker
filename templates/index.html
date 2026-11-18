@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
     <!-- Chart.js via CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" nonce="{{ csp_nonce() }}"></script>
 </head>
 
 <body>
@@ -196,29 +196,29 @@
                         </div>
 
                         {% if s.description %}
-                        <p class="scheme-description mb-2">
-                            <strong>Overview:</strong> {{ s.description }}
-                        </p>
+                        <div class="scheme-description mb-2">
+                            <strong>Overview:</strong> {{ s.description|safe_markdown }}
+                        </div>
                         {% endif %}
 
                         {% if s.benefits %}
                         <div class="mb-2 small">
                             <strong>Official Entitlements & Benefits:</strong>
-                            <span class="text-success-emphasis fw-medium">{{ s.benefits }}</span>
+                            <div class="text-success-emphasis fw-medium">{{ s.benefits|safe_markdown }}</div>
                         </div>
                         {% endif %}
 
                         {% if s.documents %}
                         <div class="scheme-documents mb-2">
                             <strong>Required Documents:</strong>
-                            <div class="small text-secondary mt-1" style="white-space: pre-line;">{{ s.documents }}</div>
+                            <div class="small text-secondary mt-1 pre-line-text">{{ s.documents|safe_markdown }}</div>
                         </div>
                         {% endif %}
 
                         {% if s.application_process %}
                         <div class="mb-2 small text-muted">
                             <strong>Application Process:</strong>
-                            <div class="mt-1" style="white-space: pre-line;">{{ s.application_process }}</div>
+                            <div class="mt-1 pre-line-text">{{ s.application_process|safe_markdown }}</div>
                         </div>
                         {% endif %}
 
@@ -234,12 +234,12 @@
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
                             <small class="text-muted">
                                 {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
-                                {% if s.source_url %}
-                                <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
+                                {% if s.source_url and (s.source_url|safe_url) %}
+                                <a href="{{ s.source_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
                                 {% endif %}
                             </small>
-                            {% if s.official_url %}
-                            <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
+                            {% if s.official_url and (s.official_url|safe_url) %}
+                            <a href="{{ s.official_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
                                aria-label="Apply or visit official site for {{ s.name }}">
                                 Apply / Official Portal ↗
                             </a>
@@ -280,22 +280,22 @@
                         </div>
 
                         {% if s.description %}
-                        <p class="scheme-description mb-2">
-                            <strong>Overview:</strong> {{ s.description }}
-                        </p>
+                        <div class="scheme-description mb-2">
+                            <strong>Overview:</strong> {{ s.description|safe_markdown }}
+                        </div>
                         {% endif %}
 
                         {% if s.benefits %}
                         <div class="mb-2 small">
                             <strong>Official Entitlements & Benefits:</strong>
-                            <span class="text-success-emphasis fw-medium">{{ s.benefits }}</span>
+                            <div class="text-success-emphasis fw-medium">{{ s.benefits|safe_markdown }}</div>
                         </div>
                         {% endif %}
 
                         {% if s.documents %}
                         <div class="scheme-documents mb-2">
                             <strong>Required Documents:</strong>
-                            <div class="small text-secondary mt-1" style="white-space: pre-line;">{{ s.documents }}</div>
+                            <div class="small text-secondary mt-1 pre-line-text">{{ s.documents|safe_markdown }}</div>
                         </div>
                         {% endif %}
 
@@ -324,12 +324,12 @@
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
                             <small class="text-muted">
                                 {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
-                                {% if s.source_url %}
-                                <a href="{{ s.source_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
+                                {% if s.source_url and (s.source_url|safe_url) %}
+                                <a href="{{ s.source_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
                                 {% endif %}
                             </small>
-                            {% if s.official_url %}
-                            <a href="{{ s.official_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
+                            {% if s.official_url and (s.official_url|safe_url) %}
+                            <a href="{{ s.official_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="btn-apply"
                                aria-label="Apply or visit official site for {{ s.name }}">
                                 Apply / Official Portal ↗
                             </a>
@@ -362,7 +362,7 @@
                         Based on statutory criteria, none of the government schemes in the catalog currently match the evaluated profile.
                         Try verifying your age bounds or adjusting income thresholds in the search form above.
                     </p>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.scrollTo({top: 0, behavior: 'smooth'});">
+                    <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
                         Modify Query
                     </button>
                 </section>
@@ -390,8 +390,8 @@
                                                 <h4 class="h6 fw-bold mb-1 text-secondary">{{ n.name }}</h4>
                                                 <span class="badge bg-secondary small">{{ n.type }}</span>
                                             </div>
-                                            {% if n.official_url %}
-                                            <a href="{{ n.official_url }}" target="_blank" rel="noopener noreferrer"
+                                            {% if n.official_url and (n.official_url|safe_url) %}
+                                            <a href="{{ n.official_url|safe_url }}" target="_blank" rel="noopener noreferrer"
                                                class="btn btn-sm btn-outline-secondary">
                                                 Portal ↗
                                             </a>
@@ -441,7 +441,7 @@
 </div>
 
 <!-- External JS Bundle (Bootstrap + Custom Controller) -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" nonce="{{ csp_nonce() }}"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}" nonce="{{ csp_nonce() }}"></script>
 </body>
 </html>

@@ -13,7 +13,7 @@ from typing import Any
 from flask import Blueprint, abort, jsonify, render_template, request
 from pydantic import ValidationError
 
-from app import csrf
+from app import csrf, limiter
 from app.config import config
 from app.models import EligibilityResult, UserProfile
 from app.schemas import (
@@ -24,6 +24,7 @@ from app.schemas import (
 )
 from app.services.eligibility import evaluate_all, load_schemes
 from app.services.parser import parse_user_input
+from app.services.sanitizer import sanitize_url
 from app.services.scoring import default_scorer
 
 logger = logging.getLogger("scheme_finder.routes")
@@ -66,6 +67,7 @@ def health_check() -> Any:
 
 
 @main_bp.route("/", methods=["GET", "POST"])
+@limiter.limit(config.RATE_LIMIT_FORM, methods=["POST"])
 def index() -> str:
     """Render the search interface and process scheme evaluation requests.
 
@@ -176,16 +178,15 @@ def index() -> str:
         scored_possible = default_scorer.score_results(user, possible_res)
 
         logger.info(
-            "Evaluation complete: %d likely eligible, %d possible, %d disqualified for user (age=%s, inc=%s, cat=%s)",
+            "Evaluation complete: %d likely eligible, %d possible, %d disqualified",
             len(scored_likely),
             len(scored_possible),
             len(not_eligible_res),
-            user.age,
-            user.income,
-            user.category,
         )
 
         def to_view_item(r: EligibilityResult) -> dict[str, Any]:
+            safe_official = sanitize_url(r.scheme.official_url)
+            safe_apply = sanitize_url(r.scheme.apply_url)
             return {
                 "id": r.scheme.id,
                 "name": r.scheme.name,
@@ -198,9 +199,9 @@ def index() -> str:
                 "level_or_state": r.scheme.level_or_state,
                 "level": r.scheme.level,
                 "state": r.scheme.state,
-                "official_url": r.scheme.official_url,
-                "apply_url": r.scheme.apply_url,
-                "source_url": r.scheme.apply_url or r.scheme.official_url,
+                "official_url": safe_official,
+                "apply_url": safe_apply,
+                "source_url": safe_apply or safe_official,
                 "last_verified": r.scheme.last_verified,
                 "documents": r.scheme.documents,
                 "documents_list": r.scheme.documents_list,
@@ -240,6 +241,7 @@ def index() -> str:
 
 @main_bp.route("/api/recommend", methods=["POST"])
 @csrf.exempt
+@limiter.limit(config.RATE_LIMIT_API, methods=["POST"])
 def api_recommend() -> Any:
     """Recommend government schemes for a citizen profile via JSON API.
 
@@ -324,8 +326,8 @@ def api_recommend() -> Any:
             ministry=r.scheme.ministry,
             department=r.scheme.department,
             level_or_state=r.scheme.level_or_state,
-            official_url=r.scheme.official_url,
-            apply_url=r.scheme.apply_url,
+            official_url=sanitize_url(r.scheme.official_url) or "",
+            apply_url=sanitize_url(r.scheme.apply_url),
             source=r.scheme.source,
             last_verified=r.scheme.last_verified,
             documents=r.scheme.documents,
@@ -344,7 +346,7 @@ def api_recommend() -> Any:
             id=r.scheme.id,
             name=r.scheme.name,
             type=r.scheme.type,
-            official_url=r.scheme.official_url,
+            official_url=sanitize_url(r.scheme.official_url) or "",
             disqualification_reasons=r.failed_reasons,
             matched_criteria=r.matched_reasons,
         )

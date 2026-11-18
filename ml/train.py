@@ -81,31 +81,31 @@ def generate_synthetic_citizens(n_samples: int = 200) -> list[UserProfile]:
 
     for _ in range(n_samples):
         # Age distribution: mix of young students, working adults, and seniors
-        age_group = random.choices(["student_age", "working_age", "senior_age"], weights=[0.40, 0.45, 0.15])[0]
+        age_group = random.choices(["student_age", "working_age", "senior_age"], weights=[0.40, 0.45, 0.15])[0]  # nosec B311
         if age_group == "student_age":
-            age = random.randint(15, 25)
-            is_student = random.random() < 0.85
+            age = random.randint(15, 25)  # nosec B311
+            is_student = random.random() < 0.85  # nosec B311
         elif age_group == "working_age":
-            age = random.randint(26, 50)
-            is_student = random.random() < 0.05
+            age = random.randint(26, 50)  # nosec B311
+            is_student = random.random() < 0.05  # nosec B311
         else:
-            age = random.randint(51, 75)
+            age = random.randint(51, 75)  # nosec B311
             is_student = False
 
         # Income distribution: weighted towards low and middle income brackets
-        income_tier = random.choices(["low", "lower_middle", "middle", "high"], weights=[0.40, 0.35, 0.20, 0.05])[0]
+        income_tier = random.choices(["low", "lower_middle", "middle", "high"], weights=[0.40, 0.35, 0.20, 0.05])[0]  # nosec B311
         if income_tier == "low":
-            income = random.randint(30_000, 220_000)
+            income = random.randint(30_000, 220_000)  # nosec B311
         elif income_tier == "lower_middle":
-            income = random.randint(220_000, 450_000)
+            income = random.randint(220_000, 450_000)  # nosec B311
         elif income_tier == "middle":
-            income = random.randint(450_000, 900_000)
+            income = random.randint(450_000, 900_000)  # nosec B311
         else:
-            income = random.randint(900_000, 2_000_000)
+            income = random.randint(900_000, 2_000_000)  # nosec B311
 
-        category = random.choices(categories, weights=category_weights)[0]
-        gender = random.choices(genders, weights=gender_weights)[0]
-        state = random.choice(states)
+        category = random.choices(categories, weights=category_weights)[0]  # nosec B311
+        gender = random.choices(genders, weights=gender_weights)[0]  # nosec B311
+        state = random.choice(states)  # nosec B311
 
         profiles.append(
             UserProfile(
@@ -148,7 +148,7 @@ def generate_dataset(n_citizens: int = 160, noise_rate: float = 0.05) -> tuple[n
             label = 1 if eval_res.is_eligible else 0
 
             # Add controlled label noise (e.g. document rejection, quota exhaustion)
-            if random.random() < noise_rate:
+            if random.random() < noise_rate:  # nosec B311
                 label = 1 - label
 
             y_list.append(label)

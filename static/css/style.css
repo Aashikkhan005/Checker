@@ -20,6 +20,10 @@
     --danger-bg: #fef2f2;
 }
 
+.pre-line-text {
+    white-space: pre-line;
+}
+
 /* Base & Typography */
 body {
     background-color: var(--bg-page);
