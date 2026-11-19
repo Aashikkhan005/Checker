@@ -32,12 +32,20 @@ class TestRoutesAndHardening(unittest.TestCase):
             self.assertEqual(data.get("schemes_catalog_count"), 0)
 
     def test_get_index(self):
-        """Ensure GET / returns 200 with search form and navigation tabs."""
+        """Ensure GET / returns 200 with primary checker form, statutory snapshot footer, and no '2025' or 'verified'."""
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"AI Government Scheme Finder", response.data)
-        self.assertIn(b"Freeform AI Search", response.data)
-        self.assertIn(b"Structured Filter Form", response.data)
+        self.assertIn(b"Government Scheme Finder", response.data)
+        self.assertIn(b"Citizen Eligibility Form", response.data)
+        # Snapshot footer verification
+        self.assertIn(
+            b"Data from myscheme.gov.in, snapshot July 2026. Please confirm on the official website.",
+            response.data,
+        )
+        # Ensure neither "2025" nor "verified" appears in rendered user-facing HTML
+        html_lower = response.data.lower()
+        self.assertNotIn(b"2025", html_lower)
+        self.assertNotIn(b"verified", html_lower)
 
     def test_404_not_found_html_page(self):
         """Ensure nonexistent route returns 404 with custom error page."""
@@ -58,7 +66,7 @@ class TestRoutesAndHardening(unittest.TestCase):
     # -----------------------------------------------------------------------
 
     def test_web_form_nlp_submission(self):
-        """Ensure POST / with NLP query renders likely eligible and possible schemes."""
+        """Ensure POST / with NLP query pre-fills all 5 required fields and evaluates schemes."""
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 
@@ -66,7 +74,7 @@ class TestRoutesAndHardening(unittest.TestCase):
             "/",
             data={
                 "form_type": "nlp",
-                "details": "I am a 22-year-old student from Maharashtra, income 2 lakh, OBC category",
+                "details": "I am a 22-year-old female student from Maharashtra, income 2 lakh, OBC category",
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -86,7 +94,7 @@ class TestRoutesAndHardening(unittest.TestCase):
                 "age": "20",
                 "income": "2,50,000",
                 "category": "SC",
-                "student": "true",
+                "student": "yes",
                 "gender": "FEMALE",
                 "state": "Maharashtra",
             },
@@ -97,7 +105,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn(b"Ineligible Schemes", response.data)
 
     def test_web_form_structured_with_missing_fields(self):
-        """Ensure POST / with blank structured inputs identifies missing fields."""
+        """Ensure POST / with blank structured inputs blocks search and identifies missing fields."""
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 
@@ -108,11 +116,13 @@ class TestRoutesAndHardening(unittest.TestCase):
                 "age": "",
                 "income": "",
                 "category": "",
-                "student": "",
+                "gender": "",
+                "state": "",
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Incomplete Profile Details", response.data)
+        self.assertIn(b"Incomplete Profile", response.data)
+        self.assertIn(b"Search blocked", response.data)
 
     def test_web_form_structured_excessive_length_rejected(self):
         """Ensure excessively long category or state strings in web form return 400."""
@@ -220,7 +230,7 @@ class TestRoutesAndHardening(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"More Profile Details Needed", response.data)
+        self.assertIn(b"Search is blocked", response.data)
         self.assertNotIn(b"Likely Eligible Schemes (", response.data)
 
     def test_api_recommend_validation_error_over_age(self):

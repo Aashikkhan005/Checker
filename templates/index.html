@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>AI Government Scheme Finder</title>
+    <title>Government Scheme Finder</title>
 
     <!-- Vendor CSS (Self-Hosted) -->
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
@@ -22,146 +22,248 @@
 
             <!-- Hero Header -->
             <header class="hero-banner text-center mb-4">
-                <h1 class="hero-title mb-2">🇮🇳 AI Government Scheme Finder</h1>
+                <h1 class="hero-title mb-2">🇮🇳 Government Scheme Finder</h1>
                 <p class="hero-subtitle">
-                    Discover Indian welfare and scholarship schemes personalized to your demographic profile
-                    through intelligent rule verification and AI priority ranking.
+                    Personalized citizen eligibility checker for Indian welfare and scholarship programs
+                    based on official statutory guidelines.
                 </p>
-
-                <!-- Navigation Tabs between Free-Text Search and Structured Form -->
-                <div class="d-flex justify-content-center mt-3" role="tablist" aria-label="Input Method Options">
-                    <button type="button" class="nav-link {{ 'active' if active_tab == 'nlp' else '' }}"
-                            id="tab-nlp-btn" role="tab" aria-selected="{{ 'true' if active_tab == 'nlp' else 'false' }}"
-                            aria-controls="tab-nlp-pane">
-                        💬 Freeform AI Search
-                    </button>
-                    <button type="button" class="nav-link {{ 'active' if active_tab == 'structured' else '' }}"
-                            id="tab-structured-btn" role="tab" aria-selected="{{ 'true' if active_tab == 'structured' else 'false' }}"
-                            aria-controls="tab-structured-pane">
-                        📋 Structured Filter Form
-                    </button>
-                </div>
             </header>
 
-            <!-- Search Form Container -->
+            <!-- Search Section -->
             <section class="search-container mb-4" aria-label="Citizen Search Input">
 
-                <!-- 1. Free-Text Natural Language Input Pane -->
-                <div id="tab-nlp-pane" class="{{ '' if active_tab == 'nlp' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-nlp-btn">
-                    <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="form_type" value="nlp">
-                        <div class="mb-3">
-                            <label for="nlp-details" class="form-label">
-                                Describe your situation in plain English:
-                            </label>
-                            <textarea id="nlp-details" name="details" class="form-control" rows="3" maxlength="1000"
-                                placeholder="Example: I am a 22-year-old female student from Maharashtra, family income 2.5 lakh, OBC category"
-                                required>{{ user_query }}</textarea>
-                            <div class="form-text">
-                                Mention your age, household income, category (General, OBC, SC, ST, EWS, Minority), and student status (Max 1000 characters).
+                <!-- Optional Free-Text Pre-Fill Helper -->
+                <div class="card border-0 bg-light mb-4 p-3 rounded shadow-sm">
+                    <details {{ 'open' if active_tab == 'nlp' else '' }}>
+                        <summary class="fw-semibold text-primary" style="cursor: pointer;">
+                            💬 Have a description? Click here to pre-fill the form from plain text
+                        </summary>
+                        <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form mt-3" novalidate>
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="form_type" value="prefill">
+                            <div class="mb-2">
+                                <label for="nlp-details" class="form-label small fw-semibold">
+                                    Describe your situation (e.g. age, income, caste category, student status, state):
+                                </label>
+                                <textarea id="nlp-details" name="details" class="form-control" rows="2" maxlength="1000"
+                                    placeholder="Example: I am a 22-year-old female student from Tamil Nadu, family income 200000, OBC category">{{ user_query }}</textarea>
+                                <div class="form-text small">
+                                    Pre-fills matching form inputs below. All 5 required fields must be filled before searching.
+                                </div>
                             </div>
-                        </div>
-
-                        <div class="text-center text-md-end">
-                            <button type="submit" class="btn btn-primary-custom">
-                                🔍 Find Eligible Schemes
-                            </button>
-                        </div>
-                    </form>
+                            <div class="text-end">
+                                <button type="submit" class="btn btn-outline-primary btn-sm">
+                                    ⚡ Pre-fill Form
+                                </button>
+                            </div>
+                        </form>
+                    </details>
                 </div>
 
-                <!-- 2. Structured Form Input Pane -->
-                <div id="tab-structured-pane" class="{{ '' if active_tab == 'structured' else 'd-none' }}" role="tabpanel" aria-labelledby="tab-structured-btn">
-                    <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" novalidate>
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="form_type" value="structured">
-                        <div class="row g-3">
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-age" class="form-label">Age (years):</label>
-                                <input type="number" id="struct-age" name="age" class="form-control"
-                                    min="5" max="100" placeholder="e.g. 22" value="{{ form_data.age }}">
+                <!-- Primary Full Checker Form -->
+                <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form" id="checker-form" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="form_type" value="structured">
+
+                    <div class="card shadow-sm border mb-3">
+                        <div class="card-body p-4">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h2 class="h5 fw-bold mb-0 text-dark">Citizen Eligibility Form</h2>
+                                <span class="badge bg-danger-subtle text-danger border">* Required fields</span>
                             </div>
 
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-income" class="form-label">Annual Income (₹):</label>
-                                <input type="text" id="struct-income" name="income" class="form-control" maxlength="20"
-                                    placeholder="e.g. 250000" value="{{ form_data.income }}">
+                            <div class="row g-3">
+                                <!-- Age (Required) -->
+                                <div class="col-sm-6 col-md-4">
+                                    <label for="struct-age" class="form-label fw-semibold">
+                                        Age (years) <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="number" id="struct-age" name="age" class="form-control"
+                                        min="1" max="120" placeholder="e.g. 22" value="{{ form_data.age }}" required>
+                                </div>
+
+                                <!-- Annual Income (Required) -->
+                                <div class="col-sm-6 col-md-4">
+                                    <label for="struct-income" class="form-label fw-semibold">
+                                        Annual Income (₹) <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="text" id="struct-income" name="income" class="form-control" maxlength="20"
+                                        placeholder="e.g. 200000" value="{{ form_data.income }}" required>
+                                    <div class="form-text small">Household income in INR</div>
+                                </div>
+
+                                <!-- Category (Required) -->
+                                <div class="col-sm-6 col-md-4">
+                                    <label for="struct-category" class="form-label fw-semibold">
+                                        Category <span class="text-danger">*</span>
+                                    </label>
+                                    <select id="struct-category" name="category" class="form-select" required>
+                                        <option value="" disabled {{ 'selected' if not form_data.category else '' }}>Select Category *</option>
+                                        <option value="GENERAL" {{ 'selected' if form_data.category|upper == 'GENERAL' else '' }}>General</option>
+                                        <option value="OBC" {{ 'selected' if form_data.category|upper == 'OBC' else '' }}>OBC (Other Backward Class)</option>
+                                        <option value="SC" {{ 'selected' if form_data.category|upper == 'SC' else '' }}>SC (Scheduled Caste)</option>
+                                        <option value="ST" {{ 'selected' if form_data.category|upper == 'ST' else '' }}>ST (Scheduled Tribe)</option>
+                                        <option value="EWS" {{ 'selected' if form_data.category|upper == 'EWS' else '' }}>EWS (Economically Weaker Section)</option>
+                                    </select>
+                                </div>
+
+                                <!-- Gender (Required) -->
+                                <div class="col-sm-6 col-md-6">
+                                    <label for="struct-gender" class="form-label fw-semibold">
+                                        Gender <span class="text-danger">*</span>
+                                    </label>
+                                    <select id="struct-gender" name="gender" class="form-select" required>
+                                        <option value="" disabled {{ 'selected' if not form_data.gender else '' }}>Select Gender *</option>
+                                        <option value="FEMALE" {{ 'selected' if form_data.gender|upper == 'FEMALE' else '' }}>Female</option>
+                                        <option value="MALE" {{ 'selected' if form_data.gender|upper == 'MALE' else '' }}>Male</option>
+                                        <option value="OTHER" {{ 'selected' if form_data.gender|upper == 'OTHER' else '' }}>Other</option>
+                                    </select>
+                                </div>
+
+                                <!-- State / UT (Required) -->
+                                <div class="col-sm-6 col-md-6">
+                                    <label for="struct-state" class="form-label fw-semibold">
+                                        State / UT of Domicile <span class="text-danger">*</span>
+                                    </label>
+                                    <select id="struct-state" name="state" class="form-select" required>
+                                        <option value="" disabled {{ 'selected' if not form_data.state else '' }}>Select State / UT *</option>
+                                        {% for st in all_states %}
+                                        <option value="{{ st }}" {{ 'selected' if form_data.state and form_data.state|lower == st|lower else '' }}>{{ st }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
                             </div>
 
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-category" class="form-label">Reservation Category:</label>
-                                <select id="struct-category" name="category" class="form-select">
-                                    <option value="GENERAL" {{ 'selected' if form_data.category == 'GENERAL' else '' }}>General / Open</option>
-                                    <option value="OBC" {{ 'selected' if form_data.category == 'OBC' else '' }}>OBC (Other Backward Class)</option>
-                                    <option value="SC" {{ 'selected' if form_data.category == 'SC' else '' }}>SC (Scheduled Caste)</option>
-                                    <option value="ST" {{ 'selected' if form_data.category == 'ST' else '' }}>ST (Scheduled Tribe)</option>
-                                    <option value="EWS" {{ 'selected' if form_data.category == 'EWS' else '' }}>EWS (Economically Weaker Section)</option>
-                                    <option value="MINORITY" {{ 'selected' if form_data.category == 'MINORITY' else '' }}>Minority Community</option>
-                                </select>
+                            <hr class="my-4">
+
+                            <!-- Yes / No Questions (Default "No") -->
+                            <div class="mb-3">
+                                <h3 class="h6 fw-bold text-dark mb-1">Additional Demographic Questions (Yes / No)</h3>
+                                <p class="text-muted small mb-3">All default to "No". An answered "No" guarantees schemes requiring that qualification will be classified as Not Eligible.</p>
                             </div>
 
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-student" class="form-label">Student Status:</label>
-                                <select id="struct-student" name="student" class="form-select">
-                                    <option value="true" {{ 'selected' if form_data.student == 'true' else '' }}>Yes (Currently Enrolled Student)</option>
-                                    <option value="false" {{ 'selected' if form_data.student == 'false' else '' }}>No (Employed / Non-student / Other)</option>
-                                </select>
+                            <div class="row g-3">
+                                <!-- Student -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-student" class="form-label small fw-semibold">Enrolled Student?</label>
+                                    <select id="struct-student" name="student" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.student != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.student == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Disability -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-disability" class="form-label small fw-semibold">Benchmark Disability?</label>
+                                    <select id="struct-disability" name="disability" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.disability != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.disability == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- BPL -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-bpl" class="form-label small fw-semibold">Below Poverty Line (BPL)?</label>
+                                    <select id="struct-bpl" name="bpl" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.bpl != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.bpl == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Minority -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-minority" class="form-label small fw-semibold">Minority Community?</label>
+                                    <select id="struct-minority" name="minority" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.minority != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.minority == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Widow -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-widow" class="form-label small fw-semibold">Widow / Destitute?</label>
+                                    <select id="struct-widow" name="widow" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.widow != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.widow == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Senior Citizen -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-senior" class="form-label small fw-semibold">Senior Citizen (60+)?</label>
+                                    <select id="struct-senior" name="senior_citizen" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.senior_citizen != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.senior_citizen == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Farmer -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-farmer" class="form-label small fw-semibold">Farmer / Agri Worker?</label>
+                                    <select id="struct-farmer" name="farmer" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.farmer != 'yes' else '' }}>No</option>
+                                        <option value="yes" {{ 'selected' if form_data.farmer == 'yes' else '' }}>Yes</option>
+                                    </select>
+                                </div>
+
+                                <!-- Rural (vs Urban) -->
+                                <div class="col-sm-6 col-md-3">
+                                    <label for="struct-rural" class="form-label small fw-semibold">Area (Rural vs Urban)?</label>
+                                    <select id="struct-rural" name="rural" class="form-select form-select-sm">
+                                        <option value="no" {{ 'selected' if form_data.rural != 'yes' else '' }}>No (Urban)</option>
+                                        <option value="yes" {{ 'selected' if form_data.rural == 'yes' else '' }}>Yes (Rural)</option>
+                                    </select>
+                                </div>
                             </div>
 
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-gender" class="form-label">Gender (optional):</label>
-                                <select id="struct-gender" name="gender" class="form-select">
-                                    <option value="ALL" {{ 'selected' if form_data.gender == 'ALL' else '' }}>All / Any</option>
-                                    <option value="FEMALE" {{ 'selected' if form_data.gender == 'FEMALE' else '' }}>Female</option>
-                                    <option value="MALE" {{ 'selected' if form_data.gender == 'MALE' else '' }}>Male</option>
-                                    <option value="OTHER" {{ 'selected' if form_data.gender == 'OTHER' else '' }}>Other</option>
-                                </select>
-                            </div>
-
-                            <div class="col-sm-6 col-md-4">
-                                <label for="struct-state" class="form-label">State / UT (optional):</label>
-                                <input type="text" id="struct-state" name="state" class="form-control" maxlength="50"
-                                    placeholder="e.g. Maharashtra, Delhi" value="{{ form_data.state }}">
+                            <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
+                                <a href="{{ url_for('main.index') }}" class="btn btn-outline-secondary btn-sm">Reset Form</a>
+                                <button type="submit" class="btn btn-primary-custom px-4 py-2">
+                                    🔍 Check Scheme Eligibility
+                                </button>
                             </div>
                         </div>
+                    </div>
+                </form>
 
-                        <div class="text-center text-md-end mt-4">
-                            <button type="submit" class="btn btn-primary-custom">
-                                🔍 Check Scheme Eligibility
-                            </button>
-                        </div>
-                    </form>
-                </div>
-
-                <!-- Gate Notice / Missing Fields Notification -->
+                <!-- Gate Notice / Blocking Message -->
                 {% if gate_message %}
-                <div class="alert alert-info mt-3 mb-0 small" role="alert">
-                    <strong>ℹ️ More Profile Details Needed:</strong> {{ gate_message }}
-                </div>
-                {% endif %}
-                {% if missing_fields %}
-                <div class="alert alert-warning mt-3 mb-0 small" role="alert">
-                    <strong>⚠️ Incomplete Profile Details:</strong>
-                    Could not identify your <strong>{{ missing_fields|join(', ') }}</strong>.
-                    Please provide these attributes for accurate, legally compliant eligibility checks.
+                <div class="alert alert-danger shadow-sm mt-3 mb-0" role="alert">
+                    <strong>⚠️ Incomplete Profile:</strong> {{ gate_message }}
                 </div>
                 {% endif %}
 
                 <!-- Extracted Profile Confirmation Pills -->
-                {% if parsed_profile and has_searched %}
+                {% if parsed_profile and has_searched and not gate_message %}
                 <div class="pt-3 mt-3 border-top">
                     <span class="text-muted small fw-bold text-uppercase d-block mb-2">Evaluated Citizen Profile:</span>
                     <div class="profile-pill-container">
                         <span class="profile-pill">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">Student: <strong>{{ 'Yes' if parsed_profile.student is true else ('No' if parsed_profile.student is false else 'Not specified') }}</strong></span>
-                        {% if parsed_profile.gender %}
-                        <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender }}</strong></span>
+                        <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender if parsed_profile.gender is not none else 'Not specified' }}</strong></span>
+                        <span class="profile-pill">State: <strong>{{ parsed_profile.state if parsed_profile.state is not none else 'Not specified' }}</strong></span>
+                        <span class="profile-pill">Student: <strong>{{ 'Yes' if parsed_profile.student else 'No' }}</strong></span>
+                        {% if parsed_profile.disability %}
+                        <span class="profile-pill">Disability: <strong>Yes</strong></span>
                         {% endif %}
-                        {% if parsed_profile.state %}
-                        <span class="profile-pill">State: <strong>{{ parsed_profile.state }}</strong></span>
+                        {% if parsed_profile.bpl %}
+                        <span class="profile-pill">BPL: <strong>Yes</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.minority %}
+                        <span class="profile-pill">Minority: <strong>Yes</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.widow %}
+                        <span class="profile-pill">Widow: <strong>Yes</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.senior_citizen %}
+                        <span class="profile-pill">Senior Citizen: <strong>Yes</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.farmer %}
+                        <span class="profile-pill">Farmer: <strong>Yes</strong></span>
+                        {% endif %}
+                        {% if parsed_profile.rural %}
+                        <span class="profile-pill">Residence: <strong>Rural</strong></span>
                         {% endif %}
                     </div>
                 </div>
@@ -169,7 +271,7 @@
             </section>
 
             <!-- Results Section -->
-            {% if has_searched %}
+            {% if has_searched and not gate_message %}
 
                 <!-- Case 1: Likely Eligible Schemes -->
                 {% if likely_eligible %}
@@ -238,7 +340,7 @@
 
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
                             <small class="text-muted">
-                                {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
+                                {% if s.audit_date %}Updated: <strong>{{ s.audit_date }}</strong> | {% endif %}
                                 {% if s.source_url and (s.source_url|safe_url) %}
                                 <a href="{{ s.source_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
                                 {% endif %}
@@ -328,7 +430,7 @@
 
                         <div class="d-flex justify-content-between align-items-center pt-2 border-top">
                             <small class="text-muted">
-                                {% if s.last_verified %}Verified: <strong>{{ s.last_verified }}</strong> | {% endif %}
+                                {% if s.audit_date %}Updated: <strong>{{ s.audit_date }}</strong> | {% endif %}
                                 {% if s.source_url and (s.source_url|safe_url) %}
                                 <a href="{{ s.source_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">Reference Doc ↗</a>
                                 {% endif %}
@@ -358,25 +460,14 @@
                 </div>
                 {% endif %}
 
-                <!-- Case 3: Zero Eligible Schemes (Empty State or Gate Notice) -->
-                {% if gate_message %}
-                <section class="empty-state-card mb-4" aria-label="More Profile Details Needed">
-                    <div class="empty-state-icon">ℹ️</div>
-                    <h2 class="h4 fw-bold text-dark mb-2">More Profile Details Needed</h2>
-                    <p class="text-secondary max-w-lg mx-auto mb-3">
-                        {{ gate_message }}
-                    </p>
-                    <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
-                        Complete Profile
-                    </button>
-                </section>
-                {% elif not eligible %}
+                <!-- Case 3: Zero Eligible Schemes -->
+                {% if not eligible %}
                 <section class="empty-state-card mb-4" aria-label="No Results Found">
                     <div class="empty-state-icon">🔍</div>
                     <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>
                     <p class="text-secondary max-w-lg mx-auto mb-3">
                         Based on statutory criteria, none of the government schemes in the catalog currently match the evaluated profile.
-                        Try verifying your age bounds or adjusting income thresholds in the search form above.
+                        Try adjusting income thresholds or checking state eligibility in the search form above.
                     </p>
                     <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
                         Modify Query
@@ -446,10 +537,10 @@
 
             {% endif %}
 
-            <!-- Clean Footer -->
-            <footer class="text-center">
-                <p class="mb-1">© 2026 AI Government Scheme Finder | Indian Civic Technology Platform</p>
-                <p class="small text-muted mb-0">Deterministic Rule Engine verified with Scikit-Learn Match Confidence Ranking.</p>
+            <!-- Clean Statutory Footer -->
+            <footer class="text-center py-4 border-top mt-5">
+                <p class="mb-1 text-secondary">Data from myscheme.gov.in, snapshot July 2026. Please confirm on the official website.</p>
+                <p class="small text-muted mb-0">© 2026 Government Scheme Finder | Indian Civic Technology Platform</p>
             </footer>
 
         </div>

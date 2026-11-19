@@ -153,9 +153,16 @@ class RecommendationRequest(BaseModel):
         max_length=50,
         description="Reservation category (General, OBC, SC, ST, EWS, Minority)",
     )
-    student: bool | None = Field(default=None, description="Whether currently an enrolled student")
+    student: bool = Field(default=False, description="Whether currently an enrolled student")
     gender: str | None = Field(default=None, max_length=20, description="Candidate gender (FEMALE, MALE, OTHER)")
     state: str | None = Field(default=None, max_length=50, description="State or Union Territory of residence")
+    disability: bool = Field(default=False, description="Whether candidate has a benchmark disability")
+    bpl: bool = Field(default=False, description="Whether candidate belongs to a BPL family")
+    minority: bool = Field(default=False, description="Whether candidate belongs to a notified minority community")
+    widow: bool = Field(default=False, description="Whether candidate is a widow or destitute woman")
+    senior_citizen: bool = Field(default=False, description="Whether candidate is a senior citizen")
+    farmer: bool = Field(default=False, description="Whether candidate is a farmer or agricultural worker")
+    rural: bool = Field(default=False, description="Whether candidate resides in a rural area (False = urban)")
 
 
 class SchemeResultItem(BaseModel):

@@ -22,7 +22,13 @@ from app.schemas import (
     RecommendationResponse,
     SchemeResultItem,
 )
-from app.services.eligibility import evaluate_all, has_minimum_profile, load_schemes
+from app.services.eligibility import (
+    ALL_STATES,
+    check_required_fields,
+    evaluate_all,
+    has_minimum_profile,
+    load_schemes,
+)
 from app.services.parser import parse_user_input
 from app.services.sanitizer import sanitize_url
 from app.services.scoring import default_scorer
@@ -71,8 +77,9 @@ def health_check() -> Any:
 def index() -> str:
     """Render the search interface and process scheme evaluation requests.
 
-    Returns:
-        Rendered HTML template.
+    The primary input is the structured full form. All 5 core demographic fields
+    (age, income, category, gender, and state) are strictly required. Search is blocked
+    with a clear message until all 5 are filled. Free-text description pre-fills the form.
     """
     eligible_view: list[dict[str, Any]] = []
     likely_view: list[dict[str, Any]] = []
@@ -82,32 +89,92 @@ def index() -> str:
     parsed_profile: dict[str, Any] | None = None
     missing_fields: list[str] = []
     has_searched: bool = False
-    active_tab: str = "nlp"
+    active_tab: str = "structured"
 
-    # Pre-populate structured fields for form persistence
+    # Pre-populate structured fields with defaults (all 8 Yes/No default to "no")
     form_data: dict[str, Any] = {
         "age": "",
         "income": "",
-        "category": "GENERAL",
-        "student": "true",
-        "gender": "ALL",
-        "state": "ALL",
+        "category": "",
+        "gender": "",
+        "state": "",
+        "student": "no",
+        "disability": "no",
+        "bpl": "no",
+        "minority": "no",
+        "widow": "no",
+        "senior_citizen": "no",
+        "farmer": "no",
+        "rural": "no",
     }
 
     if request.method == "POST":
         has_searched = True
-        active_tab = request.form.get("form_type", "nlp")
+        form_type = request.form.get("form_type", "structured")
 
-        if active_tab == "structured":
-            # Extract and validate structured form inputs
+        if form_type in ("nlp", "prefill"):
+            active_tab = "nlp"
+            user_query = request.form.get("details", "").strip()
+            if len(user_query) > config.MAX_QUERY_LENGTH:
+                logger.warning("Query length %d exceeds max %d", len(user_query), config.MAX_QUERY_LENGTH)
+                abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
+
+            user, _ = parse_user_input(user_query)
+            if user.age is not None:
+                form_data["age"] = str(user.age)
+            if user.income is not None:
+                form_data["income"] = str(user.income)
+            if user.category:
+                form_data["category"] = user.category
+            if user.gender:
+                form_data["gender"] = user.gender
+            if user.state:
+                form_data["state"] = user.state
+            if user.student is True:
+                form_data["student"] = "yes"
+            elif user.student is False:
+                form_data["student"] = "no"
+
+            # Check if all 5 required fields are present
+            is_complete, missing = check_required_fields(user)
+            if not is_complete:
+                gate_message = (
+                    "Form pre-filled from your description. Search is blocked until all 5 required fields "
+                    f"are filled. Please complete: {', '.join(missing)}."
+                )
+                return render_template(
+                    "index.html",
+                    likely_eligible=[],
+                    possible=[],
+                    eligible=[],
+                    not_eligible=[],
+                    user_query=user_query,
+                    parsed_profile=None,
+                    missing_fields=missing,
+                    has_searched=has_searched,
+                    active_tab="structured",
+                    form_data=form_data,
+                    gate_message=gate_message,
+                    all_states=ALL_STATES,
+                )
+
+        else:
+            active_tab = "structured"
             age_raw = request.form.get("age", "").strip()
             income_raw = request.form.get("income", "").strip()
             cat_raw = request.form.get("category", "").strip().upper()
-            student_raw = request.form.get("student", "").strip().lower()
-            gender_raw = request.form.get("gender", "ALL").strip().upper()
-            state_raw = request.form.get("state", "ALL").strip().title()
+            gender_raw = request.form.get("gender", "").strip().upper()
+            state_raw = request.form.get("state", "").strip().title()
 
-            # Length bounds checking
+            student_raw = request.form.get("student", "no").strip().lower()
+            disability_raw = request.form.get("disability", "no").strip().lower()
+            bpl_raw = request.form.get("bpl", "no").strip().lower()
+            minority_raw = request.form.get("minority", "no").strip().lower()
+            widow_raw = request.form.get("widow", "no").strip().lower()
+            senior_citizen_raw = request.form.get("senior_citizen", "no").strip().lower()
+            farmer_raw = request.form.get("farmer", "no").strip().lower()
+            rural_raw = request.form.get("rural", "no").strip().lower()
+
             if len(cat_raw) > 50 or len(state_raw) > 100:
                 logger.warning("Structured input exceeded maximum length bounds")
                 abort(400, description="Input string length exceeds permitted limits.")
@@ -115,68 +182,58 @@ def index() -> str:
             form_data = {
                 "age": age_raw,
                 "income": income_raw,
-                "category": cat_raw or "GENERAL",
-                "student": student_raw,
+                "category": cat_raw,
                 "gender": gender_raw,
                 "state": state_raw,
+                "student": "yes" if student_raw in ("yes", "true", "1") else "no",
+                "disability": "yes" if disability_raw in ("yes", "true", "1") else "no",
+                "bpl": "yes" if bpl_raw in ("yes", "true", "1") else "no",
+                "minority": "yes" if minority_raw in ("yes", "true", "1") else "no",
+                "widow": "yes" if widow_raw in ("yes", "true", "1") else "no",
+                "senior_citizen": "yes" if senior_citizen_raw in ("yes", "true", "1") else "no",
+                "farmer": "yes" if farmer_raw in ("yes", "true", "1") else "no",
+                "rural": "yes" if rural_raw in ("yes", "true", "1", "rural") else "no",
             }
 
             age = int(age_raw) if (age_raw.isdigit() and 0 <= int(age_raw) <= 120) else None
             clean_income = income_raw.replace(",", "")
             income = int(clean_income) if (clean_income.isdigit() and 0 <= int(clean_income) <= 100_000_000) else None
-            student = (
-                True
-                if student_raw in ("true", "yes", "1")
-                else (False if student_raw in ("false", "no", "0") else None)
-            )
-            category = cat_raw if cat_raw and cat_raw != "ANY" else None
-            gender = gender_raw if gender_raw and gender_raw != "ALL" else None
-            state = state_raw if state_raw and state_raw != "All" else None
+            category = cat_raw if cat_raw and cat_raw not in ("ANY", "ALL", "") else None
+            gender = gender_raw if gender_raw and gender_raw not in ("ALL", "") else None
+            state = state_raw if state_raw and state_raw not in ("All", "") else None
+
+            student = student_raw in ("yes", "true", "1")
+            disability = disability_raw in ("yes", "true", "1")
+            bpl = bpl_raw in ("yes", "true", "1")
+            minority = minority_raw in ("yes", "true", "1")
+            widow = widow_raw in ("yes", "true", "1")
+            senior_citizen = senior_citizen_raw in ("yes", "true", "1")
+            farmer = farmer_raw in ("yes", "true", "1")
+            rural = rural_raw in ("yes", "true", "1", "rural")
 
             user = UserProfile(
                 age=age,
                 income=income,
-                student=student,
                 category=category,
                 gender=gender,
                 state=state,
-                raw_text=f"Structured: Age={age}, Income={income}, Category={category}, Student={student}",
+                student=student,
+                disability=disability,
+                bpl=bpl,
+                minority=minority,
+                widow=widow,
+                senior_citizen=senior_citizen,
+                farmer=farmer,
+                rural=rural,
+                raw_text=f"Structured: Age={age}, Income={income}, Category={category}, State={state}",
             )
 
-            if age is None:
-                missing_fields.append("age")
-            if income is None:
-                missing_fields.append("annual income")
-            if student is None:
-                missing_fields.append("student status")
-            if category is None:
-                missing_fields.append("category")
-
-        else:
-            # Freeform text validation
-            user_query = request.form.get("details", "").strip()
-            if len(user_query) > config.MAX_QUERY_LENGTH:
-                logger.warning("Query length %d exceeds max %d", len(user_query), config.MAX_QUERY_LENGTH)
-                abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
-
-            user, missing_fields = parse_user_input(user_query)
-
-        # Gate: if fewer than 2 of {age, income, category, state} are known, run no matching
-        gate_passed, gate_missing = has_minimum_profile(user)
-        if not gate_passed:
+        # Gate: all 5 required fields must be filled
+        is_complete, missing_fields = check_required_fields(user)
+        if not is_complete:
             gate_message = (
-                "Please provide more profile details to find eligible schemes. "
-                "At least 2 of age, income, category, and state are required."
+                f"Search blocked: Please fill in all 5 required fields before searching: {', '.join(missing_fields)}."
             )
-            parsed_profile = {
-                "age": user.age,
-                "income": user.income,
-                "student": user.student,
-                "category": user.category,
-                "gender": user.gender,
-                "state": user.state,
-            }
-            all_missing = sorted(set(missing_fields + gate_missing))
             return render_template(
                 "index.html",
                 likely_eligible=[],
@@ -184,25 +241,33 @@ def index() -> str:
                 eligible=[],
                 not_eligible=[],
                 user_query=user_query,
-                parsed_profile=parsed_profile,
-                missing_fields=all_missing,
+                parsed_profile=None,
+                missing_fields=missing_fields,
                 has_searched=has_searched,
-                active_tab=active_tab,
+                active_tab="structured",
                 form_data=form_data,
                 gate_message=gate_message,
+                all_states=ALL_STATES,
             )
 
         # Profile view model for confirmation pills
         parsed_profile = {
             "age": user.age,
             "income": user.income,
-            "student": user.student,
             "category": user.category,
             "gender": user.gender,
             "state": user.state,
+            "student": user.student,
+            "disability": user.disability,
+            "bpl": user.bpl,
+            "minority": user.minority,
+            "widow": user.widow,
+            "senior_citizen": user.senior_citizen,
+            "farmer": user.farmer,
+            "rural": user.rural,
         }
 
-        # Load and evaluate schemes
+        # Load and evaluate schemes (filters to user's state only + nationwide)
         schemes = load_schemes()
         likely_res, possible_res, not_eligible_res = evaluate_all(user, schemes)
         scored_likely = default_scorer.score_results(user, likely_res)
@@ -233,6 +298,7 @@ def index() -> str:
                 "official_url": safe_official,
                 "apply_url": safe_apply,
                 "source_url": safe_apply or safe_official,
+                "audit_date": r.scheme.last_verified,
                 "last_verified": r.scheme.last_verified,
                 "documents": r.scheme.documents,
                 "documents_list": r.scheme.documents_list,
@@ -264,6 +330,7 @@ def index() -> str:
         active_tab=active_tab,
         form_data=form_data,
         gate_message=None,
+        all_states=ALL_STATES,
     )
 
 
@@ -330,6 +397,13 @@ def api_recommend() -> Any:
             category=req.category,
             gender=req.gender,
             state=req.state,
+            disability=req.disability,
+            bpl=req.bpl,
+            minority=req.minority,
+            widow=req.widow,
+            senior_citizen=req.senior_citizen,
+            farmer=req.farmer,
+            rural=req.rural,
             raw_text="API structured request",
         )
         if req.age is None:

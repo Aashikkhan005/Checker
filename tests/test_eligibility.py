@@ -591,3 +591,210 @@ def test_known_false_positive_schemes_not_likely_eligible():
             assert result.status != "Likely eligible", (
                 f"Scheme '{s.name}' should NOT be 'Likely eligible' for profile, but got '{result.status}'"
             )
+
+
+# ---------------------------------------------------------------------------
+# Required Fields Gate, Answered "No" Disqualifications, and State Filter Tests
+# ---------------------------------------------------------------------------
+
+
+def test_required_fields_gate_all_five_fields_required():
+    """Verify check_required_fields gate requires age, income, category, gender, and state."""
+    from app.services.eligibility import check_required_fields
+
+    # Complete valid profile
+    user_complete = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+    )
+    is_complete, missing = check_required_fields(user_complete)
+    assert is_complete is True
+    assert len(missing) == 0
+
+    # Missing age
+    user_no_age = UserProfile(income=200_000, category="OBC", gender="FEMALE", state="Tamil Nadu")
+    is_complete, missing = check_required_fields(user_no_age)
+    assert is_complete is False
+    assert "age" in missing
+
+    # Missing income
+    user_no_income = UserProfile(age=22, category="OBC", gender="FEMALE", state="Tamil Nadu")
+    is_complete, missing = check_required_fields(user_no_income)
+    assert is_complete is False
+    assert "annual income" in missing
+
+    # Missing category
+    user_no_cat = UserProfile(age=22, income=200_000, gender="FEMALE", state="Tamil Nadu")
+    is_complete, missing = check_required_fields(user_no_cat)
+    assert is_complete is False
+    assert "category" in missing
+
+    # Missing gender
+    user_no_gender = UserProfile(age=22, income=200_000, category="OBC", state="Tamil Nadu")
+    is_complete, missing = check_required_fields(user_no_gender)
+    assert is_complete is False
+    assert "gender" in missing
+
+    # Missing state
+    user_no_state = UserProfile(age=22, income=200_000, category="OBC", gender="FEMALE")
+    is_complete, missing = check_required_fields(user_no_state)
+    assert is_complete is False
+    assert "state" in missing
+
+
+def test_answered_no_marks_restricted_schemes_not_eligible():
+    """Verify that an answered 'No' (known value) causes a scheme requiring that group to be Not eligible."""
+    base_user = UserProfile(
+        age=25,
+        income=200_000,
+        category="GENERAL",
+        gender="MALE",
+        state="Maharashtra",
+        student=False,
+        disability=False,
+        bpl=False,
+        minority=False,
+        widow=False,
+        senior_citizen=False,
+        farmer=False,
+        rural=False,  # Urban
+    )
+
+    # 1. Scheme requiring disability: user answered No -> Not eligible
+    disability_scheme = Scheme(
+        id="dis-scheme",
+        name="Divyangjan Support Scheme",
+        disability_required=True,
+        for_individuals=True,
+    )
+    res_dis = evaluate_scheme(base_user, disability_scheme)
+    assert res_dis.status == "Not eligible"
+    assert any("strictly requires disability certification" in f for f in res_dis.failed_reasons)
+
+    # 2. Scheme requiring student status: user answered No -> Not eligible
+    student_scheme = Scheme(
+        id="stu-scheme",
+        name="Higher Education Fellowship",
+        student_required=True,
+        for_individuals=True,
+    )
+    res_stu = evaluate_scheme(base_user, student_scheme)
+    assert res_stu.status == "Not eligible"
+    assert any("strictly requires current student status" in f for f in res_stu.failed_reasons)
+
+    # 3. Scheme requiring BPL status: user answered No -> Not eligible
+    bpl_scheme = Scheme(
+        id="bpl-scheme",
+        name="Antyodaya BPL Grain Scheme",
+        bpl_required=True,
+        for_individuals=True,
+    )
+    res_bpl = evaluate_scheme(base_user, bpl_scheme)
+    assert res_bpl.status == "Not eligible"
+    assert any("Below Poverty Line" in f for f in res_bpl.failed_reasons)
+
+    # 4. Scheme requiring minority community: user answered No -> Not eligible
+    minority_scheme = Scheme(
+        id="min-scheme",
+        name="NMDFC Educational Loan Scheme",
+        categories=["MINORITY"],
+        for_individuals=True,
+    )
+    res_min = evaluate_scheme(base_user, minority_scheme)
+    assert res_min.status == "Not eligible"
+    assert any("minority community membership" in f for f in res_min.failed_reasons)
+
+    # 5. Scheme requiring widow status: user answered No -> Not eligible
+    widow_scheme = Scheme(
+        id="wid-scheme",
+        name="Destitute Widow Pension",
+        description="Assistance for destitute widows",
+        for_individuals=True,
+    )
+    res_wid = evaluate_scheme(base_user, widow_scheme)
+    assert res_wid.status == "Not eligible"
+    assert any("widow or destitute" in f for f in res_wid.failed_reasons)
+
+    # 6. Scheme requiring farmer status: user answered No -> Not eligible
+    farmer_scheme = Scheme(
+        id="far-scheme",
+        name="PM Kisan Samman Nidhi",
+        description="Income support for small farmers and cultivators",
+        for_individuals=True,
+    )
+    res_far = evaluate_scheme(base_user, farmer_scheme)
+    assert res_far.status == "Not eligible"
+    assert any("farmer or agricultural worker" in f for f in res_far.failed_reasons)
+
+    # 7. Scheme requiring rural residence: user answered No (urban) -> Not eligible
+    rural_scheme = Scheme(
+        id="rur-scheme",
+        name="Rural Gramin Housing Scheme",
+        residence="rural",
+        for_individuals=True,
+    )
+    res_rur = evaluate_scheme(base_user, rural_scheme)
+    assert res_rur.status == "Not eligible"
+    assert any("rural residence" in f for f in res_rur.failed_reasons)
+
+
+def test_state_filter_never_lists_schemes_from_other_states():
+    """Verify that evaluate_all only retains nationwide ('All') and user's state schemes."""
+    from app.services.eligibility import evaluate_all
+
+    schemes = [
+        Scheme(id="s-central", name="Central All Scheme", states=["All"], level_or_state="Central"),
+        Scheme(id="s-tn", name="Tamil Nadu State Scheme", states=["Tamil Nadu"]),
+        Scheme(id="s-delhi", name="Delhi State Scheme", states=["Delhi"]),
+        Scheme(id="s-kerala", name="Kerala State Scheme", states=["Kerala"]),
+    ]
+
+    user_tn = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+    )
+
+    likely, possible, not_eligible = evaluate_all(user_tn, schemes)
+    all_returned_ids = [r.scheme.id for r in (likely + possible + not_eligible)]
+
+    assert "s-central" in all_returned_ids
+    assert "s-tn" in all_returned_ids
+    assert "s-delhi" not in all_returned_ids
+    assert "s-kerala" not in all_returned_ids
+
+
+def test_satisfied_criteria_contains_only_concrete_matches():
+    """Verify that trivial checks (active status, gender 'all', states 'All') never appear in matched_reasons."""
+    scheme = Scheme(
+        id="general-test",
+        name="Broad Program",
+        status="active",
+        gender="all",
+        states=["All"],
+        min_age=18,
+        max_age=30,
+        for_individuals=True,
+    )
+    user = UserProfile(
+        age=22,
+        income=200_000,
+        category="GENERAL",
+        gender="FEMALE",
+        state="Maharashtra",
+    )
+    result = evaluate_scheme(user, scheme)
+
+    # Satisfied criteria should ONLY contain concrete matches
+    for reason in result.matched_reasons:
+        assert "active" not in reason.lower()
+        assert "all genders" not in reason.lower()
+        assert "across all indian states" not in reason.lower()
+
+    # The concrete match was the age constraint
+    assert any("age" in r.lower() for r in result.matched_reasons)

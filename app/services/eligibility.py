@@ -290,13 +290,13 @@ class StudentRule(EligibilityRule):
             return RuleEvaluation(
                 rule_name=self.name,
                 status="failed",
-                message="Scheme strictly requires current student status",
+                message="Scheme strictly requires current student status (applicant answered No)",
             )
 
         return RuleEvaluation(
             rule_name=self.name,
             status="passed",
-            message="Enrolled student status verified",
+            message="Enrolled student status confirmed",
         )
 
 
@@ -389,40 +389,274 @@ class StateRule(EligibilityRule):
         )
 
 
-def has_minimum_profile(user: UserProfile) -> tuple[bool, list[str]]:
-    """Verify applicant profile has at least 2 of {age, income, category, state} known.
+ALL_STATES: list[str] = [
+    "Andaman and Nicobar Islands",
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chandigarh",
+    "Chhattisgarh",
+    "Dadra & Nagar Haveli and Daman & Diu",
+    "Delhi",
+    "Goa",
+    "Gujarat",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jammu and Kashmir",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Ladakh",
+    "Lakshadweep",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Puducherry",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
+    "Tamil Nadu",
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+]
+
+
+class DisabilityRule(EligibilityRule):
+    """Verifies disability criteria. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Disability Requirement"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        is_req = scheme.disability_required or bool(
+            re.search(r"\b(disability|differently abled|divyang|handicapped|pwd)\b", text)
+        )
+        if not is_req:
+            return RuleEvaluation(self.name, "unknown", "No disability requirement specified")
+
+        if user.disability:
+            return RuleEvaluation(self.name, "passed", "Benchmark disability requirement satisfied")
+
+        return RuleEvaluation(
+            self.name, "failed", "Scheme strictly requires disability certification (applicant answered No)"
+        )
+
+
+class BplRule(EligibilityRule):
+    """Verifies Below Poverty Line (BPL) criteria. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "BPL Requirement"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        is_req = scheme.bpl_required or bool(re.search(r"\b(below poverty line|bpl|antodaya|destitute)\b", text))
+        if not is_req:
+            return RuleEvaluation(self.name, "unknown", "No BPL requirement specified")
+
+        if user.bpl:
+            return RuleEvaluation(self.name, "passed", "Below Poverty Line (BPL) status confirmed")
+
+        return RuleEvaluation(
+            self.name, "failed", "Scheme strictly requires Below Poverty Line (BPL) status (applicant answered No)"
+        )
+
+
+class MinorityRule(EligibilityRule):
+    """Verifies minority community requirement. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Minority Quota"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        cats = [c.strip().upper() for c in (scheme.categories or [])]
+        is_minority_req = ("MINORITY" in cats) or bool(
+            re.search(r"\b(minority|muslim|christian|sikh|buddhist|jain|parsi|nmdfc)\b", text)
+        )
+        if not is_minority_req:
+            return RuleEvaluation(self.name, "unknown", "No minority community requirement specified")
+
+        user_is_minority = user.minority or (user.category and user.category.strip().upper() == "MINORITY")
+        if user_is_minority:
+            return RuleEvaluation(self.name, "passed", "Notified minority community membership confirmed")
+
+        return RuleEvaluation(
+            self.name, "failed", "Scheme requires notified minority community membership (applicant answered No)"
+        )
+
+
+class WidowRule(EligibilityRule):
+    """Verifies widow / destitute woman requirement. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Widow Status"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        is_widow_req = bool(re.search(r"\b(widow|widows|destitute women|deserted wife|divorcee)\b", text))
+        if not is_widow_req:
+            return RuleEvaluation(self.name, "unknown", "No widow status requirement specified")
+
+        if user.widow:
+            return RuleEvaluation(self.name, "passed", "Widow / destitute category confirmed")
+
+        return RuleEvaluation(self.name, "failed", "Scheme requires widow or destitute status (applicant answered No)")
+
+
+class SeniorCitizenRule(EligibilityRule):
+    """Verifies senior citizen requirement. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Senior Citizen Status"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        is_senior_req = (scheme.min_age is not None and scheme.min_age >= 60) or bool(
+            re.search(r"\b(senior citizen|senior citizens|old age pension|elderly)\b", text)
+        )
+        if not is_senior_req:
+            return RuleEvaluation(self.name, "unknown", "No senior citizen requirement specified")
+
+        is_senior = user.senior_citizen or (user.age is not None and user.age >= 60)
+        if is_senior:
+            return RuleEvaluation(self.name, "passed", "Senior citizen eligibility confirmed")
+
+        return RuleEvaluation(
+            self.name, "failed", "Scheme requires senior citizen status (aged 60+) (applicant answered No)"
+        )
+
+
+class FarmerRule(EligibilityRule):
+    """Verifies farmer / agricultural worker requirement. If scheme requires it and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Farmer Status"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+        is_farmer_req = bool(re.search(r"\b(farmer|farmers|kisan|cultivator|cultivators|agricultural worker)\b", text))
+        if not is_farmer_req:
+            return RuleEvaluation(self.name, "unknown", "No farmer status requirement specified")
+
+        if user.farmer:
+            return RuleEvaluation(self.name, "passed", "Farmer / agricultural worker status confirmed")
+
+        return RuleEvaluation(
+            self.name, "failed", "Scheme requires farmer or agricultural worker status (applicant answered No)"
+        )
+
+
+class ResidenceRule(EligibilityRule):
+    """Verifies rural vs urban residence requirement. If scheme requires rural and user answered No, fails."""
+
+    @property
+    def name(self) -> str:
+        return "Residence Area"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        if scheme.residence == "rural":
+            if user.rural:
+                return RuleEvaluation(self.name, "passed", "Rural residence requirement satisfied")
+            return RuleEvaluation(
+                self.name, "failed", "Scheme strictly requires rural residence (applicant answered No / Urban)"
+            )
+
+        if scheme.residence == "urban":
+            if not user.rural:
+                return RuleEvaluation(self.name, "passed", "Urban residence requirement satisfied")
+            return RuleEvaluation(self.name, "failed", "Scheme strictly requires urban residence (applicant is Rural)")
+
+        return RuleEvaluation(self.name, "unknown", "No specific urban/rural residence requirement")
+
+
+def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
+    """Verify applicant profile has all 5 required fields filled: age, income, category, gender, state.
 
     Returns:
-        tuple[bool, list[str]]: (passed, missing_fields)
+        tuple[bool, list[str]]: (is_complete, missing_fields)
     """
-    known: list[str] = []
     missing: list[str] = []
 
-    # age: known if non-null and > 0
+    if user.age is None or user.age <= 0:
+        missing.append("age")
+
+    if user.income is None or user.income < 0:
+        missing.append("annual income")
+
+    valid_cats = ("GENERAL", "OBC", "SC", "ST", "EWS")
+    if not user.category or user.category.strip().upper() not in valid_cats:
+        missing.append("category")
+
+    valid_genders = ("FEMALE", "MALE", "OTHER")
+    if not user.gender or user.gender.strip().upper() not in valid_genders:
+        missing.append("gender")
+
+    if not user.state or not user.state.strip() or user.state.strip().upper() in ("", "ALL", "ANY"):
+        missing.append("state")
+
+    return len(missing) == 0, missing
+
+
+def has_minimum_profile(user: UserProfile) -> tuple[bool, list[str]]:
+    """Check if profile has at least 2 of {age, income, category, state} known."""
+    known_count = 0
+    missing: list[str] = []
+
     if user.age is not None and user.age > 0:
-        known.append("age")
+        known_count += 1
     else:
         missing.append("age")
 
-    # income: known if non-null and >= 0
     if user.income is not None and user.income >= 0:
-        known.append("income")
+        known_count += 1
     else:
         missing.append("annual income")
 
-    # category: known if specified and not 'ANY' / 'ALL' / empty
-    if user.category and user.category.strip() and user.category.strip().upper() not in ("ANY", "ALL"):
-        known.append("category")
+    if user.category and user.category.strip() and user.category.strip().upper() != "ALL":
+        known_count += 1
     else:
         missing.append("category")
 
-    # state: known if specified and not 'ALL' / 'ANY' / empty
-    if user.state and user.state.strip() and user.state.strip().upper() not in ("ANY", "ALL"):
-        known.append("state")
+    if user.state and user.state.strip() and user.state.strip().upper() not in ("ALL", "ANY"):
+        known_count += 1
     else:
         missing.append("state")
 
-    return len(known) >= 2, missing
+    return known_count >= 2, missing
+
+
+def is_scheme_for_user_state(scheme: Scheme, user_state: str | None) -> bool:
+    """Verify if a scheme applies to user's state or nationwide."""
+    if not user_state or not user_state.strip() or user_state.strip().upper() in ("", "ALL", "ANY"):
+        return True
+
+    states = [s.strip().upper() for s in (scheme.states or [])]
+    is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central") or (
+        scheme.level == "central"
+    )
+    if "ALL" in states or not states or is_central or (scheme.state and scheme.state.upper() == "ALL"):
+        return True
+
+    user_st = user_state.strip().upper()
+    if user_st in states:
+        return True
+    return bool(scheme.state and scheme.state.strip().upper() == user_st)
 
 
 class RuleEngine:
@@ -438,27 +672,18 @@ class RuleEngine:
             StudentRule(),
             GenderRule(),
             StateRule(),
+            DisabilityRule(),
+            BplRule(),
+            MinorityRule(),
+            WidowRule(),
+            SeniorCitizenRule(),
+            FarmerRule(),
+            ResidenceRule(),
         ]
 
     @staticmethod
     def _is_concrete_match(rule: EligibilityRule, scheme: Scheme, user: UserProfile) -> bool:
-        """Determine if a passed rule counts as concrete evidence.
-
-        Trivial checks that do NOT count:
-        - StatusRule ('Active')
-        - GenderRule when gender is 'all'
-        - StateRule when states is ['All'] or scheme is Central
-        - CategoryRule when category is 'ALL'
-        - StudentRule when student is not required (open to general citizens)
-
-        Concrete checks that DO count:
-        - AgeRule with stated range
-        - IncomeRule with stated ceiling
-        - CategoryRule with specific category quota
-        - StateRule with specific state domicile
-        - GenderRule with specific gender quota
-        - StudentRule when student_required is True
-        """
+        """Determine if a passed rule counts as concrete evidence."""
         if isinstance(rule, StatusRule):
             return False
 
@@ -474,7 +699,9 @@ class RuleEngine:
 
         if isinstance(rule, StateRule):
             states = [s.strip().upper() for s in (scheme.states or [])]
-            is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central")
+            is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central") or (
+                scheme.level == "central"
+            )
             return bool(states and "ALL" not in states and not is_central)
 
         if isinstance(rule, GenderRule):
@@ -484,7 +711,18 @@ class RuleEngine:
         if isinstance(rule, StudentRule):
             return scheme.student_required is True
 
-        return False
+        return isinstance(
+            rule,
+            (
+                DisabilityRule,
+                BplRule,
+                MinorityRule,
+                WidowRule,
+                SeniorCitizenRule,
+                FarmerRule,
+                ResidenceRule,
+            ),
+        )
 
     @staticmethod
     def _has_blank_restriction(user: UserProfile, scheme: Scheme) -> bool:
@@ -504,58 +742,15 @@ class RuleEngine:
 
         # State domicile restriction
         states = [s.strip().upper() for s in (scheme.states or [])]
-        is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central")
+        is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central") or (
+            scheme.level == "central"
+        )
         if states and "ALL" not in states and not is_central and (not user.state or not user.state.strip()):
             return True
 
         # Gender quota restriction
         g = (scheme.gender or "all").strip().lower()
-        if g not in ("all", "") and (not user.gender or not user.gender.strip()):
-            return True
-
-        # Student status restriction
-        if scheme.student_required is True and user.student is None:
-            return True
-
-        # Disability restriction
-        if scheme.disability_required and not getattr(user, "disability", False):
-            return True
-
-        # BPL restriction
-        if scheme.bpl_required and not getattr(user, "bpl", False):
-            return True
-
-        # Residence restriction
-        return bool(scheme.residence in ("rural", "urban") and not getattr(user, "rural_urban", None))
-
-    @staticmethod
-    def _has_unconfirmed_target_group(user: UserProfile, scheme: Scheme) -> bool:
-        """Check if scheme text restricts to specific target demographics unconfirmed by applicant."""
-        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
-
-        # Check for minority target
-        minority_keywords = ["minority", "muslim", "christian", "sikh", "buddhist", "jain", "parsi"]
-        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in minority_keywords):
-            user_cat = (user.category or "").strip().upper()
-            if user_cat != "MINORITY":
-                return True
-
-        # Check for disability target in text
-        disability_keywords = [
-            "disability",
-            "differently abled",
-            "divyang",
-            "visually impaired",
-            "hearing impaired",
-            "handicapped",
-        ]
-        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in disability_keywords) and not getattr(
-            user, "disability", False
-        ):
-            return True
-
-        # Check for senior citizen target in text
-        return bool(("senior citizen" in text or "old age pension" in text) and (user.age is None or user.age < 60))
+        return bool(g not in ("all", "") and (not user.gender or not user.gender.strip()))
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> EligibilityResult:
         """Evaluate all registered rules for a given user and scheme.
@@ -565,13 +760,6 @@ class RuleEngine:
           and no restricted criteria were left blank.
         - 'Possible': No disqualification, but concrete evidence is insufficient or criteria are unstated.
         - 'Not eligible': Disqualified by one or more hard constraints.
-
-        Args:
-            user: Citizen profile.
-            scheme: Government scheme criteria.
-
-        Returns:
-            EligibilityResult containing matched, failed, and unknown reasons.
         """
         matched_reasons: list[str] = []
         failed_reasons: list[str] = []
@@ -581,33 +769,17 @@ class RuleEngine:
         for rule in self.rules:
             res = rule.evaluate(user, scheme)
             if res.status == "passed":
-                matched_reasons.append(res.message)
+                # Only concrete matches are recorded under matched_reasons
                 if self._is_concrete_match(rule, scheme, user):
+                    matched_reasons.append(res.message)
                     concrete_matches += 1
             elif res.status == "failed":
                 failed_reasons.append(res.message)
             else:
                 unknown_reasons.append(res.message)
 
-        # Check residence, disability, BPL constraints
-        if scheme.residence in ("rural", "urban"):
-            user_res = getattr(user, "rural_urban", None)
-            if user_res and user_res == scheme.residence:
-                concrete_matches += 1
-            elif user_res and user_res != scheme.residence:
-                failed_reasons.append(f"Residence requirement ({scheme.residence}) not met")
-
-        if scheme.disability_required and getattr(user, "disability", False):
-            concrete_matches += 1
-
-        if scheme.bpl_required and getattr(user, "bpl", False):
-            concrete_matches += 1
-
         # Check if the user left a field blank that the scheme restricts
         blank_restriction = self._has_blank_restriction(user, scheme)
-
-        # Target group guard
-        target_group_flag = self._has_unconfirmed_target_group(user, scheme)
 
         if failed_reasons:
             status = "Not eligible"
@@ -617,7 +789,6 @@ class RuleEngine:
             and not blank_restriction
             and scheme.for_individuals is not False
             and not scheme.needs_review
-            and not target_group_flag
         ):
             status = "Likely eligible"
             is_eligible = True
@@ -721,6 +892,8 @@ def evaluate_all(
     not_eligible: list[EligibilityResult] = []
 
     for scheme in schemes:
+        if not is_scheme_for_user_state(scheme, user.state):
+            continue
         result = evaluate_scheme(user, scheme)
         if result.status == "Likely eligible":
             likely_eligible.append(result)

@@ -31,8 +31,13 @@ class UserProfile:
     gender: str | None = None
     state: str | None = None
     raw_text: str = ""
-    disability: bool | None = None
-    bpl: bool | None = None
+    disability: bool = False
+    bpl: bool = False
+    minority: bool = False
+    widow: bool = False
+    senior_citizen: bool = False
+    farmer: bool = False
+    rural: bool = False
     rural_urban: str | None = None
 
     def __post_init__(self) -> None:
@@ -43,6 +48,19 @@ class UserProfile:
             self.gender = self.gender.upper().strip()
         if self.state is not None:
             self.state = self.state.strip().title()
+        if self.rural_urban == "rural":
+            self.rural = True
+        elif self.rural_urban == "urban":
+            self.rural = False
+        if self.student is not None:
+            self.student = bool(self.student)
+        self.disability = bool(self.disability)
+        self.bpl = bool(self.bpl)
+        self.minority = bool(self.minority)
+        self.widow = bool(self.widow)
+        self.senior_citizen = bool(self.senior_citizen)
+        self.farmer = bool(self.farmer)
+        self.rural = bool(self.rural)
 
 
 @dataclass
