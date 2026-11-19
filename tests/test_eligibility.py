@@ -441,3 +441,153 @@ def test_load_all_production_schemes():
         assert scheme.official_url.startswith("https://") or scheme.official_url.startswith("http://")
         assert scheme.status in ("active", "closed")
         assert scheme.status in ("active", "closed")
+
+
+# ---------------------------------------------------------------------------
+# 9. Hardened Eligibility Rules: Profile Gate, Trivial Checks, 2-Rule Minimum, Blank Fields
+# ---------------------------------------------------------------------------
+
+
+def test_empty_profile_fails_gate():
+    """Ensure empty or near-empty profile fails minimum profile gate."""
+    from app.services.eligibility import has_minimum_profile
+
+    # Completely empty profile (e.g. from query 'hi')
+    user_empty = UserProfile(raw_text="hi")
+    passed, missing = has_minimum_profile(user_empty)
+    assert passed is False
+    assert len(missing) == 4
+    assert "age" in missing
+    assert "category" in missing
+
+    # Profile with only 1 known field (e.g. only state known)
+    user_one = UserProfile(state="Tamil Nadu")
+    passed_one, missing_one = has_minimum_profile(user_one)
+    assert passed_one is False
+    assert len(missing_one) == 3
+
+    # Profile with 2 known fields (e.g. age + category) passes gate
+    user_two = UserProfile(age=22, category="OBC")
+    passed_two, _ = has_minimum_profile(user_two)
+    assert passed_two is True
+
+
+def test_trivial_checks_do_not_count_as_concrete():
+    """Ensure active status, gender 'all', and states 'All' do not count as concrete matches."""
+    universal_scheme = Scheme(
+        id="universal-scheme",
+        name="Universal Nationwide Scheme",
+        status="active",
+        gender="all",
+        states=["All"],
+        min_age=None,
+        max_age=None,
+        max_income=None,
+        categories=["ALL"],
+        for_individuals=True,
+    )
+    user = UserProfile(age=25, income=200_000, category="GENERAL", state="Maharashtra")
+    result = evaluate_scheme(user, universal_scheme)
+
+    # Trivial passes do not constitute concrete evidence
+    assert result.concrete_matches == 0
+    assert result.status == "Possible"
+    assert result.is_eligible is True
+
+
+def test_two_rule_minimum_for_likely_eligible():
+    """Ensure at least 2 concrete matches are strictly required for 'Likely eligible'."""
+    # Scheme with only 1 concrete constraint: age 18-30 (other fields unrestricted)
+    one_rule_scheme = Scheme(
+        id="one-rule-scheme",
+        name="Age Restricted Only Scheme",
+        min_age=18,
+        max_age=30,
+        max_income=None,
+        gender="all",
+        states=["All"],
+        categories=["ALL"],
+        for_individuals=True,
+    )
+    user = UserProfile(age=22, income=200_000, category="GENERAL", state="Maharashtra")
+    res_one = evaluate_scheme(user, one_rule_scheme)
+    assert res_one.concrete_matches == 1
+    assert res_one.status == "Possible"
+
+    # Scheme with 2 concrete constraints: age 18-30 AND income ceiling 300,000
+    two_rule_scheme = Scheme(
+        id="two-rule-scheme",
+        name="Age and Income Constrained Scheme",
+        min_age=18,
+        max_age=30,
+        max_income=300_000,
+        gender="all",
+        states=["All"],
+        categories=["ALL"],
+        for_individuals=True,
+    )
+    res_two = evaluate_scheme(user, two_rule_scheme)
+    assert res_two.concrete_matches == 2
+    assert res_two.status == "Likely eligible"
+
+
+def test_blank_field_for_restricted_scheme_forces_possible():
+    """Ensure applicant leaving a restricted field blank forces 'Possible' outcome."""
+    # Scheme restricts category to SC/ST and has age range 18-25
+    category_restricted_scheme = Scheme(
+        id="sc-st-scheme",
+        name="SC ST Welfare Scheme",
+        min_age=18,
+        max_age=25,
+        categories=["SC", "ST"],
+        gender="all",
+        states=["All"],
+        for_individuals=True,
+    )
+
+    # User satisfies age (20) but left category blank (None)
+    user_no_category = UserProfile(age=20, income=100_000, category=None, state="Maharashtra")
+    res_blank_cat = evaluate_scheme(user_no_category, category_restricted_scheme)
+    assert res_blank_cat.status == "Possible"
+
+    # User provides category "SC" -> now meets both constraints -> Likely eligible
+    user_with_sc = UserProfile(age=20, income=100_000, category="SC", state="Maharashtra")
+    res_sc = evaluate_scheme(user_with_sc, category_restricted_scheme)
+    assert res_sc.status == "Likely eligible"
+
+    # Scheme restricts income ceiling to 200,000 and age 18-30
+    income_restricted_scheme = Scheme(
+        id="income-scheme",
+        name="Low Income Subsidy",
+        min_age=18,
+        max_age=30,
+        max_income=200_000,
+        gender="all",
+        states=["All"],
+        for_individuals=True,
+    )
+    user_no_income = UserProfile(age=22, income=None, category="OBC", state="Maharashtra")
+    res_blank_inc = evaluate_scheme(user_no_income, income_restricted_scheme)
+    assert res_blank_inc.status == "Possible"
+
+
+def test_known_false_positive_schemes_not_likely_eligible():
+    """Verify known false positives for profile (22y, student, 2L, OBC, TN) are not 'Likely eligible'."""
+    schemes = load_schemes()
+    user = UserProfile(age=22, income=200_000, student=True, category="OBC", state="Tamil Nadu")
+
+    false_positive_keywords = [
+        "vikaas",
+        "nmdfc",
+        "credit linked subsidy scheme for middle income group",
+        "capacity building for service providers",
+        "mitacs",
+    ]
+
+    for s in schemes:
+        name_lower = s.name.lower()
+        if any(kw in name_lower for kw in false_positive_keywords):
+            result = evaluate_scheme(user, s)
+            assert result.status != "Likely eligible", (
+                f"Scheme '{s.name}' should NOT be 'Likely eligible' for profile, but got '{result.status}'"
+            )

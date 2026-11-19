@@ -31,6 +31,9 @@ class UserProfile:
     gender: str | None = None
     state: str | None = None
     raw_text: str = ""
+    disability: bool | None = None
+    bpl: bool | None = None
+    rural_urban: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize attributes on initialization."""
@@ -318,6 +321,7 @@ class EligibilityResult:
     failed_reasons: list[str] = field(default_factory=list)
     unknown_reasons: list[str] = field(default_factory=list)
     score: float = 0.0
+    concrete_matches: int = 0
 
     @property
     def reasons(self) -> list[str]:

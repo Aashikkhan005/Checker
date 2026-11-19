@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -159,6 +160,16 @@ class IncomeRule(EligibilityRule):
         return "Income Ceiling"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        # Check MIG (Middle Income Group) lower bound requirement if specified in criteria
+        if scheme.eligibility_text and user.income is not None:
+            text_upper = scheme.eligibility_text.upper()
+            if re.search(r"\b(MIG|MIG-I|MIG-II)\b", text_upper) and user.income < 600_001:
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="failed",
+                    message=f"Income ₹{user.income:,} is below Middle Income Group (MIG) minimum threshold of ₹6,00,001",
+                )
+
         if scheme.max_income is None:
             return RuleEvaluation(
                 rule_name=self.name,
@@ -378,6 +389,42 @@ class StateRule(EligibilityRule):
         )
 
 
+def has_minimum_profile(user: UserProfile) -> tuple[bool, list[str]]:
+    """Verify applicant profile has at least 2 of {age, income, category, state} known.
+
+    Returns:
+        tuple[bool, list[str]]: (passed, missing_fields)
+    """
+    known: list[str] = []
+    missing: list[str] = []
+
+    # age: known if non-null and > 0
+    if user.age is not None and user.age > 0:
+        known.append("age")
+    else:
+        missing.append("age")
+
+    # income: known if non-null and >= 0
+    if user.income is not None and user.income >= 0:
+        known.append("income")
+    else:
+        missing.append("annual income")
+
+    # category: known if specified and not 'ANY' / 'ALL' / empty
+    if user.category and user.category.strip() and user.category.strip().upper() not in ("ANY", "ALL"):
+        known.append("category")
+    else:
+        missing.append("category")
+
+    # state: known if specified and not 'ALL' / 'ANY' / empty
+    if user.state and user.state.strip() and user.state.strip().upper() not in ("ANY", "ALL"):
+        known.append("state")
+    else:
+        missing.append("state")
+
+    return len(known) >= 2, missing
+
+
 class RuleEngine:
     """Configurable pipeline that evaluates multiple eligibility rules."""
 
@@ -393,12 +440,130 @@ class RuleEngine:
             StateRule(),
         ]
 
+    @staticmethod
+    def _is_concrete_match(rule: EligibilityRule, scheme: Scheme, user: UserProfile) -> bool:
+        """Determine if a passed rule counts as concrete evidence.
+
+        Trivial checks that do NOT count:
+        - StatusRule ('Active')
+        - GenderRule when gender is 'all'
+        - StateRule when states is ['All'] or scheme is Central
+        - CategoryRule when category is 'ALL'
+        - StudentRule when student is not required (open to general citizens)
+
+        Concrete checks that DO count:
+        - AgeRule with stated range
+        - IncomeRule with stated ceiling
+        - CategoryRule with specific category quota
+        - StateRule with specific state domicile
+        - GenderRule with specific gender quota
+        - StudentRule when student_required is True
+        """
+        if isinstance(rule, StatusRule):
+            return False
+
+        if isinstance(rule, AgeRule):
+            return scheme.min_age is not None or scheme.max_age is not None
+
+        if isinstance(rule, IncomeRule):
+            return scheme.max_income is not None
+
+        if isinstance(rule, CategoryRule):
+            cats = [c.strip().upper() for c in (scheme.categories or [])]
+            return bool(cats and "ALL" not in cats)
+
+        if isinstance(rule, StateRule):
+            states = [s.strip().upper() for s in (scheme.states or [])]
+            is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central")
+            return bool(states and "ALL" not in states and not is_central)
+
+        if isinstance(rule, GenderRule):
+            g = (scheme.gender or "all").strip().lower()
+            return g not in ("all", "")
+
+        if isinstance(rule, StudentRule):
+            return scheme.student_required is True
+
+        return False
+
+    @staticmethod
+    def _has_blank_restriction(user: UserProfile, scheme: Scheme) -> bool:
+        """Check if the applicant left blank a field that the scheme restricts."""
+        # Age restriction
+        if (scheme.min_age is not None or scheme.max_age is not None) and user.age is None:
+            return True
+
+        # Income ceiling restriction
+        if scheme.max_income is not None and user.income is None:
+            return True
+
+        # Category quota restriction
+        cats = [c.strip().upper() for c in (scheme.categories or [])]
+        if cats and "ALL" not in cats and (not user.category or not user.category.strip()):
+            return True
+
+        # State domicile restriction
+        states = [s.strip().upper() for s in (scheme.states or [])]
+        is_central = bool(scheme.level_or_state and scheme.level_or_state.lower() == "central")
+        if states and "ALL" not in states and not is_central and (not user.state or not user.state.strip()):
+            return True
+
+        # Gender quota restriction
+        g = (scheme.gender or "all").strip().lower()
+        if g not in ("all", "") and (not user.gender or not user.gender.strip()):
+            return True
+
+        # Student status restriction
+        if scheme.student_required is True and user.student is None:
+            return True
+
+        # Disability restriction
+        if scheme.disability_required and not getattr(user, "disability", False):
+            return True
+
+        # BPL restriction
+        if scheme.bpl_required and not getattr(user, "bpl", False):
+            return True
+
+        # Residence restriction
+        return bool(scheme.residence in ("rural", "urban") and not getattr(user, "rural_urban", None))
+
+    @staticmethod
+    def _has_unconfirmed_target_group(user: UserProfile, scheme: Scheme) -> bool:
+        """Check if scheme text restricts to specific target demographics unconfirmed by applicant."""
+        text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
+
+        # Check for minority target
+        minority_keywords = ["minority", "muslim", "christian", "sikh", "buddhist", "jain", "parsi"]
+        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in minority_keywords):
+            user_cat = (user.category or "").strip().upper()
+            if user_cat != "MINORITY":
+                return True
+
+        # Check for disability target in text
+        disability_keywords = [
+            "disability",
+            "differently abled",
+            "divyang",
+            "visually impaired",
+            "hearing impaired",
+            "handicapped",
+        ]
+        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in disability_keywords) and not getattr(
+            user, "disability", False
+        ):
+            return True
+
+        # Check for senior citizen target in text
+        return bool(("senior citizen" in text or "old age pension" in text) and (user.age is None or user.age < 60))
+
     def evaluate(self, user: UserProfile, scheme: Scheme) -> EligibilityResult:
         """Evaluate all registered rules for a given user and scheme.
 
         Categorizes citizenship fit into:
-        - 'Likely eligible': Qualified all evaluated constraints on a structured scheme.
-        - 'Possible': No disqualification, but some criteria are unknown or scheme needs review.
+        - 'Likely eligible': Meets at least 2 concrete constraints, every known rule passes,
+          and no restricted criteria were left blank.
+        - 'Possible': No disqualification, but concrete evidence is insufficient or criteria are unstated.
         - 'Not eligible': Disqualified by one or more hard constraints.
 
         Args:
@@ -411,20 +576,49 @@ class RuleEngine:
         matched_reasons: list[str] = []
         failed_reasons: list[str] = []
         unknown_reasons: list[str] = []
+        concrete_matches: int = 0
 
         for rule in self.rules:
             res = rule.evaluate(user, scheme)
             if res.status == "passed":
                 matched_reasons.append(res.message)
+                if self._is_concrete_match(rule, scheme, user):
+                    concrete_matches += 1
             elif res.status == "failed":
                 failed_reasons.append(res.message)
             else:
                 unknown_reasons.append(res.message)
 
+        # Check residence, disability, BPL constraints
+        if scheme.residence in ("rural", "urban"):
+            user_res = getattr(user, "rural_urban", None)
+            if user_res and user_res == scheme.residence:
+                concrete_matches += 1
+            elif user_res and user_res != scheme.residence:
+                failed_reasons.append(f"Residence requirement ({scheme.residence}) not met")
+
+        if scheme.disability_required and getattr(user, "disability", False):
+            concrete_matches += 1
+
+        if scheme.bpl_required and getattr(user, "bpl", False):
+            concrete_matches += 1
+
+        # Check if the user left a field blank that the scheme restricts
+        blank_restriction = self._has_blank_restriction(user, scheme)
+
+        # Target group guard
+        target_group_flag = self._has_unconfirmed_target_group(user, scheme)
+
         if failed_reasons:
             status = "Not eligible"
             is_eligible = False
-        elif matched_reasons and (scheme.has_parsed_rule or len(matched_reasons) >= 2) and not scheme.needs_review:
+        elif (
+            concrete_matches >= 2
+            and not blank_restriction
+            and scheme.for_individuals is not False
+            and not scheme.needs_review
+            and not target_group_flag
+        ):
             status = "Likely eligible"
             is_eligible = True
         else:
@@ -438,6 +632,8 @@ class RuleEngine:
             matched_reasons=matched_reasons,
             failed_reasons=failed_reasons,
             unknown_reasons=unknown_reasons,
+            score=0.0,
+            concrete_matches=concrete_matches,
         )
 
 

@@ -134,7 +134,12 @@
                     </form>
                 </div>
 
-                <!-- Missing Fields Notification -->
+                <!-- Gate Notice / Missing Fields Notification -->
+                {% if gate_message %}
+                <div class="alert alert-info mt-3 mb-0 small" role="alert">
+                    <strong>ℹ️ More Profile Details Needed:</strong> {{ gate_message }}
+                </div>
+                {% endif %}
                 {% if missing_fields %}
                 <div class="alert alert-warning mt-3 mb-0 small" role="alert">
                     <strong>⚠️ Incomplete Profile Details:</strong>
@@ -353,8 +358,19 @@
                 </div>
                 {% endif %}
 
-                <!-- Case 3: Zero Eligible Schemes (Empty State) -->
-                {% if not eligible %}
+                <!-- Case 3: Zero Eligible Schemes (Empty State or Gate Notice) -->
+                {% if gate_message %}
+                <section class="empty-state-card mb-4" aria-label="More Profile Details Needed">
+                    <div class="empty-state-icon">ℹ️</div>
+                    <h2 class="h4 fw-bold text-dark mb-2">More Profile Details Needed</h2>
+                    <p class="text-secondary max-w-lg mx-auto mb-3">
+                        {{ gate_message }}
+                    </p>
+                    <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
+                        Complete Profile
+                    </button>
+                </section>
+                {% elif not eligible %}
                 <section class="empty-state-card mb-4" aria-label="No Results Found">
                     <div class="empty-state-icon">🔍</div>
                     <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>

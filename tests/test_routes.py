@@ -175,16 +175,53 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertGreater(data["total_eligible"], 0)
 
     def test_api_recommend_structured_missing_fields(self):
-        """Ensure POST /api/recommend without essential fields populates missing_fields list."""
+        """Ensure POST /api/recommend with partial profile meeting gate populates missing_fields list."""
+        # Updated: Gate requires >=2 of {age, income, category, state}. With category and state known,
+        # missing age and annual income are correctly reported in response.
         payload = {
-            "gender": "FEMALE",
+            "category": "OBC",
             "state": "Delhi",
+            "gender": "FEMALE",
         }
         response = self.client.post("/api/recommend", json=payload)
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertIn("age", data["missing_fields"])
         self.assertIn("annual income", data["missing_fields"])
+
+    def test_api_recommend_insufficient_profile_returns_422(self):
+        """Ensure POST /api/recommend returns 422 when fewer than 2 of {age, income, category, state} are known."""
+        # Only 1 field known (state)
+        response = self.client.post("/api/recommend", json={"gender": "FEMALE", "state": "Delhi"})
+        self.assertEqual(response.status_code, 422)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Insufficient Profile")
+        self.assertIn("missing_fields", data)
+        self.assertIn("age", data["missing_fields"])
+        self.assertIn("annual income", data["missing_fields"])
+
+        # Completely empty profile / "hi" query
+        response_hi = self.client.post("/api/recommend", json={"query": "hi"})
+        self.assertEqual(response_hi.status_code, 422)
+        data_hi = response_hi.get_json()
+        self.assertEqual(data_hi.get("error"), "Insufficient Profile")
+        self.assertIn("missing_fields", data_hi)
+
+    def test_web_form_empty_profile_runs_no_matching(self):
+        """Ensure query 'hi' on web interface runs no matching and displays profile gate message."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "nlp",
+                "details": "hi",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"More Profile Details Needed", response.data)
+        self.assertNotIn(b"Likely Eligible Schemes (", response.data)
 
     def test_api_recommend_validation_error_over_age(self):
         """Ensure invalid field values (age > 120) return 400 Bad Request with details."""

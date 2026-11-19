@@ -22,7 +22,7 @@ from app.schemas import (
     RecommendationResponse,
     SchemeResultItem,
 )
-from app.services.eligibility import evaluate_all, load_schemes
+from app.services.eligibility import evaluate_all, has_minimum_profile, load_schemes
 from app.services.parser import parse_user_input
 from app.services.sanitizer import sanitize_url
 from app.services.scoring import default_scorer
@@ -137,7 +137,7 @@ def index() -> str:
                 age=age,
                 income=income,
                 student=student,
-                category=category or "GENERAL",
+                category=category,
                 gender=gender,
                 state=state,
                 raw_text=f"Structured: Age={age}, Income={income}, Category={category}, Student={student}",
@@ -160,6 +160,37 @@ def index() -> str:
                 abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
 
             user, missing_fields = parse_user_input(user_query)
+
+        # Gate: if fewer than 2 of {age, income, category, state} are known, run no matching
+        gate_passed, gate_missing = has_minimum_profile(user)
+        if not gate_passed:
+            gate_message = (
+                "Please provide more profile details to find eligible schemes. "
+                "At least 2 of age, income, category, and state are required."
+            )
+            parsed_profile = {
+                "age": user.age,
+                "income": user.income,
+                "student": user.student,
+                "category": user.category,
+                "gender": user.gender,
+                "state": user.state,
+            }
+            all_missing = sorted(set(missing_fields + gate_missing))
+            return render_template(
+                "index.html",
+                likely_eligible=[],
+                possible=[],
+                eligible=[],
+                not_eligible=[],
+                user_query=user_query,
+                parsed_profile=parsed_profile,
+                missing_fields=all_missing,
+                has_searched=has_searched,
+                active_tab=active_tab,
+                form_data=form_data,
+                gate_message=gate_message,
+            )
 
         # Profile view model for confirmation pills
         parsed_profile = {
@@ -208,6 +239,7 @@ def index() -> str:
                 "application_process": r.scheme.application_process,
                 "application_steps": r.scheme.application_steps,
                 "score": r.score,
+                "concrete_matches": r.concrete_matches,
                 "matched_reasons": r.matched_reasons,
                 "failed_reasons": r.failed_reasons,
                 "unknown_reasons": r.unknown_reasons,
@@ -231,6 +263,7 @@ def index() -> str:
         has_searched=has_searched,
         active_tab=active_tab,
         form_data=form_data,
+        gate_message=None,
     )
 
 
@@ -294,7 +327,7 @@ def api_recommend() -> Any:
             age=req.age,
             income=req.income,
             student=req.student,
-            category=req.category or "GENERAL",
+            category=req.category,
             gender=req.gender,
             state=req.state,
             raw_text="API structured request",
@@ -307,6 +340,21 @@ def api_recommend() -> Any:
             missing_fields.append("student status")
         if req.category is None:
             missing_fields.append("category")
+
+    # Gate: if fewer than 2 of {age, income, category, state} are known, return 422
+    gate_passed, gate_missing = has_minimum_profile(user)
+    if not gate_passed:
+        all_missing = sorted(set(missing_fields + gate_missing))
+        return jsonify(
+            {
+                "error": "Insufficient Profile",
+                "message": (
+                    "Please provide at least 2 of {age, income, category, state}. "
+                    "Without sufficient demographic information, eligibility cannot be reliably evaluated."
+                ),
+                "missing_fields": all_missing,
+            }
+        ), 422
 
     # Evaluate schemes
     schemes = load_schemes()
