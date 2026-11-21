@@ -18,8 +18,12 @@
     "max_age": null,
     "max_income": null,
     "gender": "all",
-    "categories": ["OBC"],
-    "states": ["Tamil Nadu"],
+    "categories": [
+      "OBC"
+    ],
+    "states": [
+      "Tamil Nadu"
+    ],
     "residence": "both",
     "disability_required": false,
     "bpl_required": false,
@@ -51,8 +55,12 @@
     "max_age": null,
     "max_income": 250000,
     "gender": "all",
-    "categories": ["OBC"],
-    "states": ["Tamil Nadu"],
+    "categories": [
+      "OBC"
+    ],
+    "states": [
+      "Tamil Nadu"
+    ],
     "residence": "both",
     "disability_required": false,
     "bpl_required": false,
@@ -84,8 +92,12 @@
     "max_age": null,
     "max_income": null,
     "gender": "female",
-    "categories": ["OBC"],
-    "states": ["Tamil Nadu"],
+    "categories": [
+      "OBC"
+    ],
+    "states": [
+      "Tamil Nadu"
+    ],
     "residence": "both",
     "disability_required": false,
     "bpl_required": false,
@@ -117,8 +129,12 @@
     "max_age": null,
     "max_income": null,
     "gender": "female",
-    "categories": ["OBC"],
-    "states": ["Tamil Nadu"],
+    "categories": [
+      "OBC"
+    ],
+    "states": [
+      "Tamil Nadu"
+    ],
     "residence": "rural",
     "disability_required": false,
     "bpl_required": false,
@@ -148,10 +164,14 @@
     "apply_url": null,
     "min_age": null,
     "max_age": null,
-    "max_income": 100000,
+    "max_income": null,
     "gender": "all",
-    "categories": ["OBC"],
-    "states": ["Tamil Nadu"],
+    "categories": [
+      "OBC"
+    ],
+    "states": [
+      "Tamil Nadu"
+    ],
     "residence": "both",
     "disability_required": false,
     "bpl_required": false,
@@ -160,7 +180,7 @@
     "education_related": true,
     "verified": false,
     "needs_review": true,
-    "source": "Curated from the Tamil Nadu Government scheme listing (tn.gov.in). The page has no visible date, so the income limit may be out of date. Confirm on the department site before relying on it.",
+    "source": "Curated from the Tamil Nadu Government scheme listing (tn.gov.in). The page has no visible date, so the income limit may be out of date. Confirm on the department site before relying on it. The income limit is kept in the eligibility text only, because sources disagree on whether MBC/DNC students are covered.",
     "scraped_at": null,
     "imported_at": "2026-11-19"
   }
