@@ -132,6 +132,20 @@
                                         {% endfor %}
                                     </select>
                                 </div>
+
+                                <!-- Community (Tamil Nadu) (Required when state is Tamil Nadu) -->
+                                <div class="col-sm-6 col-md-6 {% if not form_data.state or form_data.state|lower != 'tamil nadu' %}d-none{% endif %}" id="tn-community-group">
+                                    <label for="struct-community" class="form-label fw-semibold">
+                                        Community (Tamil Nadu) <span class="text-danger">*</span>
+                                    </label>
+                                    <select id="struct-community" name="community" class="form-select" {% if form_data.state and form_data.state|lower == 'tamil nadu' %}required{% endif %}>
+                                        <option value="" disabled {{ 'selected' if not form_data.community else '' }}>Select Community *</option>
+                                        {% for comm in tn_communities %}
+                                        <option value="{{ comm }}" {{ 'selected' if form_data.community == comm else '' }}>{{ comm }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <div class="form-text small">Tamil Nadu state reservation community category</div>
+                                </div>
                             </div>
 
                             <hr class="my-4">
@@ -172,7 +186,10 @@
 
                                 <!-- Minority -->
                                 <div class="col-sm-6 col-md-3">
-                                    <label for="struct-minority" class="form-label small fw-semibold">Minority Community?</label>
+                                    <label for="struct-minority" class="form-label small fw-semibold">
+                                        Minority Community?
+                                        <span class="text-muted fw-normal d-block" style="font-size: 0.72rem;">(BCM students may select Yes if Muslim)</span>
+                                    </label>
                                     <select id="struct-minority" name="minority" class="form-select form-select-sm">
                                         <option value="no" {{ 'selected' if form_data.minority != 'yes' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.minority == 'yes' else '' }}>Yes</option>
@@ -241,6 +258,9 @@
                         <span class="profile-pill">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
+                        {% if parsed_profile.community %}
+                        <span class="profile-pill">Community (TN): <strong>{{ parsed_profile.community }}</strong></span>
+                        {% endif %}
                         <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender if parsed_profile.gender is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">State: <strong>{{ parsed_profile.state if parsed_profile.state is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">Student: <strong>{{ 'Yes' if parsed_profile.student else 'No' }}</strong></span>

@@ -9,6 +9,66 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+# Tamil Nadu specific community groups
+TN_COMMUNITIES: list[str] = [
+    "OC",
+    "BC",
+    "BCM",
+    "MBC/DNC",
+    "SC",
+    "SC(A) Arunthathiyar",
+    "ST",
+]
+
+# Mapping of Tamil Nadu communities to Central reservation categories
+TN_COMMUNITY_TO_CENTRAL: dict[str, str] = {
+    "OC": "GENERAL",
+    "BC": "OBC",
+    "BCM": "OBC",
+    "MBC/DNC": "OBC",
+    "MBC-DNC": "OBC",
+    "MBC": "OBC",
+    "DNC": "OBC",
+    "SC": "SC",
+    "SC(A) ARUNTHATHIYAR": "SC",
+    "SC(A)": "SC",
+    "SCA": "SC",
+    "ARUNTHATHIYAR": "SC",
+    "ST": "ST",
+}
+
+
+def normalize_tn_community(comm: str | None) -> str | None:
+    """Normalize Tamil Nadu community string to canonical representation."""
+    if not comm:
+        return None
+    cleaned = comm.strip()
+    upper = cleaned.upper()
+    if upper == "OC":
+        return "OC"
+    if upper == "BC":
+        return "BC"
+    if upper in ("BCM", "BACKWARD CLASS MUSLIM", "BACKWARD CLASS MUSLIMS"):
+        return "BCM"
+    if upper in (
+        "MBC/DNC",
+        "MBC-DNC",
+        "MBC",
+        "DNC",
+        "MOST BACKWARD",
+        "DENOTIFIED",
+        "MOST BACKWARD CLASS",
+        "DENOTIFIED COMMUNITY",
+    ):
+        return "MBC/DNC"
+    if upper in ("SC(A) ARUNTHATHIYAR", "SC(A)", "SCA", "ARUNTHATHIYAR", "SC ARUNTHATHIYAR"):
+        return "SC(A) Arunthathiyar"
+    if upper == "SC":
+        return "SC"
+    if upper == "ST":
+        return "ST"
+    return cleaned
+
 
 @dataclass
 class UserProfile:
@@ -22,6 +82,7 @@ class UserProfile:
         gender: Optional gender identity e.g., 'FEMALE', 'MALE', 'OTHER'.
         state: Optional Indian state or union territory.
         raw_text: Original raw input string for auditability.
+        community: Optional Tamil Nadu community (OC, BC, BCM, MBC/DNC, SC, SC(A) Arunthathiyar, ST).
     """
 
     age: int | None = None
@@ -39,6 +100,7 @@ class UserProfile:
     farmer: bool = False
     rural: bool = False
     rural_urban: str | None = None
+    community: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize attributes on initialization."""
@@ -61,6 +123,14 @@ class UserProfile:
         self.senior_citizen = bool(self.senior_citizen)
         self.farmer = bool(self.farmer)
         self.rural = bool(self.rural)
+
+        # Normalize and map Tamil Nadu community
+        if self.community is not None:
+            self.community = normalize_tn_community(self.community)
+            if self.community:
+                central = TN_COMMUNITY_TO_CENTRAL.get(self.community.upper())
+                if central:
+                    self.category = central
 
 
 @dataclass

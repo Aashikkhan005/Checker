@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initSubmitLoadingState();
     initScoreChart();
     initModifyQueryButton();
+    initTamilNaduCommunityToggle();
 });
 
 /**
@@ -158,5 +159,29 @@ function initScoreChart() {
     } catch (e) {
         console.warn("Could not initialize Scheme Chart:", e);
     }
+}
+
+/**
+ * Handle conditional display and required validation for Tamil Nadu community dropdown
+ */
+function initTamilNaduCommunityToggle() {
+    const stateSelect = document.getElementById("struct-state");
+    const tnGroup = document.getElementById("tn-community-group");
+    const commSelect = document.getElementById("struct-community");
+
+    if (!stateSelect || !tnGroup || !commSelect) return;
+
+    function updateVisibility() {
+        const selected = (stateSelect.value || "").trim().toLowerCase();
+        if (selected === "tamil nadu") {
+            tnGroup.classList.remove("d-none");
+            commSelect.required = true;
+        } else {
+            tnGroup.classList.add("d-none");
+            commSelect.required = false;
+        }
+    }
+
+    stateSelect.addEventListener("change", updateVisibility);
 }
 

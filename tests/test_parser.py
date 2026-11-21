@@ -32,6 +32,49 @@ def test_st_does_not_match_inside_words():
     assert parse_category("I am a student from ST category") == "ST"
 
 
+def test_bc_does_not_match_inside_words():
+    """Ensure 'bc' does not match inside 'bcom', 'bca', 'because', 'btech', 'abc', or 'bcg'."""
+    assert parse_category("bcom graduate looking for scholarship") is None
+    assert parse_category("bca student studying engineering") is None
+    assert parse_category("applying because I need financial assistance") is None
+    assert parse_category("btech student from computer science") is None
+    assert parse_category("abc corporation scholarship") is None
+    assert parse_category("bcg matrix research") is None
+
+    # Should match standalone BC
+    assert parse_category("I belong to BC community") == "OBC"
+    assert parse_category("BC category candidate") == "OBC"
+
+
+def test_parse_tn_communities():
+    """Verify Tamil Nadu specific community parsing and central mapping."""
+    # MBC/DNC
+    user1, _ = parse_user_input("22yo student from Tamil Nadu, MBC category, income 2 lakh")
+    assert user1.community == "MBC/DNC"
+    assert user1.category == "OBC"
+    assert user1.state == "Tamil Nadu"
+
+    # DNC
+    user2, _ = parse_user_input("20 years old, DNC community, income 1.5 lakh, female, Tamil Nadu")
+    assert user2.community == "MBC/DNC"
+    assert user2.category == "OBC"
+
+    # BCM
+    user3, _ = parse_user_input("BCM candidate, 20yo, income 1.5L, student from Tamil Nadu")
+    assert user3.community == "BCM"
+    assert user3.category == "OBC"
+
+    # SC(A) / Arunthathiyar
+    user4, _ = parse_user_input("Arunthathiyar youth, SC(A), 23yo, Tamil Nadu, income 50000")
+    assert user4.community == "SC(A) Arunthathiyar"
+    assert user4.category == "SC"
+
+    # OC
+    user5, _ = parse_user_input("OC category applicant, 25 years old, income 4 lakh, Tamil Nadu")
+    assert user5.community == "OC"
+    assert user5.category == "GENERAL"
+
+
 def test_income_representations():
     """Verify all required income formats parse to correct integer INR values."""
     assert parse_income("income 2 lakh") == 200_000

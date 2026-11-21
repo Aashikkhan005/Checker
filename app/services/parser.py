@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from app.models import UserProfile
+from app.models import TN_COMMUNITY_TO_CENTRAL, UserProfile
 
 # Comprehensive mapping of Indian States and Union Territories (and common abbreviations)
 INDIAN_STATES: dict[str, str] = {
@@ -159,6 +159,66 @@ def parse_income(text: str) -> int | None:
     return None
 
 
+def parse_community(text: str) -> str | None:
+    """Extract Tamil Nadu specific community using strict word boundaries.
+
+    Ensures short acronyms like 'BC', 'OC', 'SC', 'ST' do not match inside words:
+        - 'BC' does NOT match 'bcom', 'bca', 'because', 'btech', 'abc', 'bcg'
+        - 'OC' does NOT match 'october', 'o'clock', 'doc'
+        - 'SC' does NOT match 'scholarship', 'scheme', 'school', 'science'
+        - 'ST' does NOT match 'student', 'studying', 'state', 'start'
+
+    Args:
+        text: User input string.
+
+    Returns:
+        One of 'OC', 'BC', 'BCM', 'MBC/DNC', 'SC', 'SC(A) Arunthathiyar', 'ST', or None.
+    """
+    clean_text = (text or "").lower()
+
+    # 1. SC(A) Arunthathiyar (check before SC)
+    if re.search(
+        r"\b(sc\s*\(a\)|sc\(a\)|sca|arunthathiyar(?:s)?|sc\s+arunthathiyar)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "SC(A) Arunthathiyar"
+
+    # 2. MBC / DNC
+    if re.search(
+        r"\b(mbc\s*[-/]\s*dnc|mbc|dnc|most\s+backward\s+class(?:es)?|denotified\s+communit(?:y|ies)?)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "MBC/DNC"
+
+    # 3. BCM (Backward Class Muslim - check before BC)
+    if re.search(
+        r"\b(bcm|backward\s+class\s+muslim(?:s)?)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "BCM"
+
+    # 4. BC (Backward Class) - strict word boundary
+    if re.search(r"\b(bc|backward\s+class(?:es)?)\b", clean_text, re.IGNORECASE):
+        return "BC"
+
+    # 5. OC (Open Competition)
+    if re.search(r"\b(oc|open\s+competition)\b", clean_text, re.IGNORECASE):
+        return "OC"
+
+    # 6. SC
+    if re.search(r"\b(sc|scheduled\s+caste)\b", clean_text, re.IGNORECASE):
+        return "SC"
+
+    # 7. ST
+    if re.search(r"\b(st|scheduled\s+tribe)\b", clean_text, re.IGNORECASE):
+        return "ST"
+
+    return None
+
+
 def parse_category(text: str) -> str | None:
     """Extract demographic reservation category using strict word boundaries.
 
@@ -166,6 +226,7 @@ def parse_category(text: str) -> str | None:
         - "sc" does NOT match "scholarship", "scheme", "school", "science"
         - "st" does NOT match "student", "studying", "state", "start"
         - "gen" does NOT match "generation", "gender"
+        - "bc" does NOT match "bcom", "bca", "because"
 
     Args:
         text: User input string.
@@ -175,6 +236,18 @@ def parse_category(text: str) -> str | None:
     """
     clean_text = (text or "").lower()
 
+    if re.search(r"\b(sc\s*\(a\)|sc\(a\)|sca|arunthathiyar(?:s)?)\b", clean_text, re.IGNORECASE):
+        return "SC"
+    if re.search(
+        r"\b(mbc\s*[-/]\s*dnc|mbc|dnc|most\s+backward\s+class(?:es)?|denotified\s+communit(?:y|ies)?)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "OBC"
+    if re.search(r"\b(bcm|backward\s+class\s+muslim(?:s)?)\b", clean_text, re.IGNORECASE):
+        return "OBC"
+    if re.search(r"\b(bc|backward\s+class(?:es)?)\b", clean_text, re.IGNORECASE):
+        return "OBC"
     if re.search(r"\b(obc-ncl|obc|other backward class(?:es)?)\b", clean_text, re.IGNORECASE):
         return "OBC"
     if re.search(r"\b(sc|scheduled caste)\b", clean_text, re.IGNORECASE):
@@ -185,7 +258,11 @@ def parse_category(text: str) -> str | None:
         return "EWS"
     if re.search(r"\b(minority|minorities|muslim|sikh|christian|jain|buddhist|parsi)\b", clean_text, re.IGNORECASE):
         return "Minority"
-    if re.search(r"\b(general|gen|unreserved|open category|open quota|\bur\b)\b", clean_text, re.IGNORECASE):
+    if re.search(
+        r"\b(general|gen|unreserved|open category|open quota|open competition|\boc\b|\bur\b)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
         return "GENERAL"
 
     return None
@@ -283,7 +360,10 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
     age = parse_age(text)
     income = parse_income(text)
     student = parse_student_status(text)
+    community = parse_community(text)
     category = parse_category(text)
+    if community and not category:
+        category = TN_COMMUNITY_TO_CENTRAL.get(community.upper())
     gender = parse_gender(text)
     state = parse_state(text)
 
@@ -294,6 +374,7 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
         category=category,
         gender=gender,
         state=state,
+        community=community,
         raw_text=raw_text,
     )
 

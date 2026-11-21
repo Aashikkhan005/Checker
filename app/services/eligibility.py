@@ -20,7 +20,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.config import config
-from app.models import EligibilityResult, Scheme, UserProfile
+from app.models import EligibilityResult, Scheme, UserProfile, normalize_tn_community
 from app.schemas import SchemeSchema
 
 logger = logging.getLogger(__name__)
@@ -152,6 +152,111 @@ class AgeRule(EligibilityRule):
         )
 
 
+def extract_mentioned_tn_communities(text: str | None) -> list[str]:
+    """Extract Tamil Nadu communities mentioned in scheme text using word boundaries."""
+    if not text:
+        return []
+
+    mentioned: set[str] = set()
+
+    # 1. BCM
+    if re.search(r"\b(?:BCM|Backward\s+Class\s+Muslims?)\b", text, re.IGNORECASE):
+        mentioned.add("BCM")
+
+    # 2. MBC
+    if re.search(r"\b(?:MBC|Most\s+Backward(?:\s+Classes?)?)\b", text, re.IGNORECASE):
+        mentioned.add("MBC")
+
+    # 3. DNC
+    if re.search(r"\b(?:DNC|Denotified\s+(?:Communities|Tribes?|Class(?:es)?))\b", text, re.IGNORECASE):
+        mentioned.add("DNC")
+
+    # 4. SC(A)
+    if re.search(r"\b(?:SC\s*\(?A\)?|Arunthathiyars?)\b", text, re.IGNORECASE):
+        mentioned.add("SC(A)")
+
+    # 5. BC: check after masking MBC and BCM phrases to avoid false positives
+    masked_for_bc = re.sub(
+        r"\b(?:MBC|Most\s+Backward(?:\s+Classes?)?|BCM|Backward\s+Class\s+Muslims?)\b",
+        "___",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if re.search(r"\b(?:BC|Backward\s+Classes?|Backward\s+Class)\b", masked_for_bc, re.IGNORECASE):
+        mentioned.add("BC")
+
+    return sorted(mentioned)
+
+
+def user_matches_tn_communities(user_community: str | None, mentioned: list[str]) -> bool:
+    """Check if applicant's TN community matches any of the mentioned communities."""
+    if not user_community or not mentioned:
+        return False
+
+    norm = normalize_tn_community(user_community)
+    if norm == "BC":
+        return "BC" in mentioned
+    if norm == "BCM":
+        # BCM counts as BC for text matching
+        return "BCM" in mentioned or "BC" in mentioned
+    if norm == "MBC/DNC":
+        return "MBC" in mentioned or "DNC" in mentioned
+    if norm == "SC(A) Arunthathiyar":
+        return "SC(A)" in mentioned
+    if norm == "SC":
+        return "SC" in mentioned
+    if norm == "ST":
+        return "ST" in mentioned
+    if norm == "OC":
+        return "OC" in mentioned or "General" in mentioned
+
+    return False
+
+
+def get_bc_only_income_limit(eligibility_text: str | None, default_max: int | None = None) -> tuple[bool, int | None]:
+    """Detect if eligibility text specifies an income ceiling that applies ONLY to Backward Classes (BC).
+
+    Returns:
+        tuple[bool, int | None]: (is_bc_only, bc_income_ceiling)
+    """
+    if not eligibility_text:
+        return False, None
+
+    has_bc_income = bool(
+        re.search(
+            r"(?:Backward\s+Classes?|\(BC\)|BC\s+students).*?income|income.*?(?:Backward\s+Classes?|\(BC\)|BC\s+students)",
+            eligibility_text,
+            re.IGNORECASE,
+        )
+    )
+    if not has_bc_income:
+        return False, None
+
+    limit = default_max
+
+    m_lakh = re.search(
+        r"(?:Backward\s+Classes?[^;\n]*?income[^;\n]*?(?:₹|rs\.?\s*)(\d+(?:\.\d+)?)\s*lakh|income[^;\n]*?(?:₹|rs\.?\s*)(\d+(?:\.\d+)?)\s*lakh[^;\n]*?(?:for\s+Backward\s+Classes?|\(BC\)))",
+        eligibility_text,
+        re.IGNORECASE,
+    )
+    if m_lakh:
+        val = m_lakh.group(1) or m_lakh.group(2)
+        if val:
+            limit = int(float(val) * 100_000)
+    else:
+        m_num = re.search(
+            r"(?:Backward\s+Classes?[^;\n]*?income[^;\n]*?(?:₹|rs\.?\s*)([0-9,]+)|income[^;\n]*?(?:₹|rs\.?\s*)([0-9,]+)[^;\n]*?(?:for\s+Backward\s+Classes?|\(BC\)))",
+            eligibility_text,
+            re.IGNORECASE,
+        )
+        if m_num:
+            val = m_num.group(1) or m_num.group(2)
+            if val:
+                limit = int(val.replace(",", ""))
+
+    return True, limit
+
+
 class IncomeRule(EligibilityRule):
     """Verifies applicant household income ceiling, treating null as UNKNOWN."""
 
@@ -169,6 +274,43 @@ class IncomeRule(EligibilityRule):
                     status="failed",
                     message=f"Income ₹{user.income:,} is below Middle Income Group (MIG) minimum threshold of ₹6,00,001",
                 )
+
+        # Check if income ceiling is restricted to Backward Classes (BC) only
+        is_bc_only, bc_limit = get_bc_only_income_limit(scheme.eligibility_text, scheme.max_income)
+        if is_bc_only:
+            user_comm = normalize_tn_community(user.community)
+            if user_comm == "MBC/DNC":
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="unknown",
+                    message="Income limit applies to BC students only",
+                )
+            if user_comm in ("BC", "BCM"):
+                effective_limit = bc_limit if bc_limit is not None else scheme.max_income
+                if effective_limit is not None:
+                    if user.income is None:
+                        return RuleEvaluation(
+                            rule_name=self.name,
+                            status="unknown",
+                            message=f"Annual income not provided (scheme ceiling for BC is ₹{effective_limit:,})",
+                        )
+                    if user.income > effective_limit:
+                        return RuleEvaluation(
+                            rule_name=self.name,
+                            status="failed",
+                            message=f"Income ₹{user.income:,} exceeds maximum threshold of ₹{effective_limit:,} for BC students",
+                        )
+                    return RuleEvaluation(
+                        rule_name=self.name,
+                        status="passed",
+                        message=f"Income ₹{user.income:,} is within ceiling of ₹{effective_limit:,} for BC students",
+                    )
+            # If applicant is another community or community not stated
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message="Income limit applies to BC students only",
+            )
 
         if scheme.max_income is None:
             return RuleEvaluation(
@@ -235,6 +377,20 @@ class CategoryRule(EligibilityRule):
             )
 
         if user.category.strip().upper() not in normalized_scheme_cats:
+            # If scheme text mentions TN communities and name/beneficiary_type is not restricted,
+            # don't fail here; let TamilNaduCommunityRule govern the evaluation.
+            scheme_full_text = f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}"
+            tn_mentioned = extract_mentioned_tn_communities(scheme_full_text)
+            name_bene_text = f"{scheme.name} {scheme.beneficiary_type or ''}"
+            name_tn_restricted = extract_mentioned_tn_communities(name_bene_text)
+
+            if tn_mentioned and not name_tn_restricted:
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="unknown",
+                    message=f"Mentions communities: {', '.join(tn_mentioned)}",
+                )
+
             eligible_str = ", ".join(scheme_cats)
             return RuleEvaluation(
                 rule_name=self.name,
@@ -483,8 +639,14 @@ class MinorityRule(EligibilityRule):
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
         text = f"{scheme.name} {scheme.description} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}".lower()
         cats = [c.strip().upper() for c in (scheme.categories or [])]
+        clean_text = re.sub(
+            r"\b(?:backward\s+class\s+muslims?|bcm|minorities\s+welfare(?:\s+department)?)\b",
+            " ",
+            text,
+            flags=re.IGNORECASE,
+        )
         is_minority_req = ("MINORITY" in cats) or bool(
-            re.search(r"\b(minority|muslim|christian|sikh|buddhist|jain|parsi|nmdfc)\b", text)
+            re.search(r"\b(minority|minorities|muslim|christian|sikh|buddhist|jain|parsi|nmdfc)\b", clean_text)
         )
         if not is_minority_req:
             return RuleEvaluation(self.name, "unknown", "No minority community requirement specified")
@@ -585,8 +747,56 @@ class ResidenceRule(EligibilityRule):
         return RuleEvaluation(self.name, "unknown", "No specific urban/rural residence requirement")
 
 
+class TamilNaduCommunityRule(EligibilityRule):
+    """Verifies Tamil Nadu specific community reservation constraints."""
+
+    @property
+    def name(self) -> str:
+        return "Tamil Nadu Community"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        # Check scheme text (name, description, eligibility_text, beneficiary_type)
+        scheme_full_text = (
+            f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}"
+        )
+        mentioned = extract_mentioned_tn_communities(scheme_full_text)
+
+        if not mentioned:
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message="No specific Tamil Nadu community criteria specified",
+            )
+
+        if user_matches_tn_communities(user.community, mentioned):
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="passed",
+                message=f"Community '{user.community}' matches scheme criteria (mentions: {', '.join(mentioned)})",
+            )
+
+        # User's community does not match the mentioned communities.
+        # Use "Not eligible" ONLY when name or beneficiary_type is explicitly restricted to those communities.
+        name_bene_text = f"{scheme.name} {scheme.beneficiary_type or ''}"
+        restricted_mentioned = extract_mentioned_tn_communities(name_bene_text)
+        if restricted_mentioned:
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="failed",
+                message=f"Scheme restricted to {', '.join(restricted_mentioned)} (applicant is '{user.community}')",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            status="unknown",
+            message=f"Mentions communities: {', '.join(mentioned)}",
+        )
+
+
 def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
-    """Verify applicant profile has all 5 required fields filled: age, income, category, gender, state.
+    """Verify applicant profile has all required fields filled: age, income, category, gender, state.
+
+    If state is Tamil Nadu, Community (Tamil Nadu) is also required.
 
     Returns:
         tuple[bool, list[str]]: (is_complete, missing_fields)
@@ -609,6 +819,9 @@ def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
 
     if not user.state or not user.state.strip() or user.state.strip().upper() in ("", "ALL", "ANY"):
         missing.append("state")
+
+    if user.state and user.state.strip().title() == "Tamil Nadu" and (not user.community or not user.community.strip()):
+        missing.append("Community (Tamil Nadu)")
 
     return len(missing) == 0, missing
 
@@ -679,6 +892,7 @@ class RuleEngine:
             SeniorCitizenRule(),
             FarmerRule(),
             ResidenceRule(),
+            TamilNaduCommunityRule(),
         ]
 
     @staticmethod
@@ -710,6 +924,9 @@ class RuleEngine:
 
         if isinstance(rule, StudentRule):
             return scheme.student_required is True
+
+        if isinstance(rule, TamilNaduCommunityRule):
+            return True
 
         return isinstance(
             rule,
@@ -781,12 +998,17 @@ class RuleEngine:
         # Check if the user left a field blank that the scheme restricts
         blank_restriction = self._has_blank_restriction(user, scheme)
 
+        force_possible = any("Mentions communities:" in u for u in unknown_reasons) or any(
+            "Income limit applies to BC students only" in u for u in unknown_reasons
+        )
+
         if failed_reasons:
             status = "Not eligible"
             is_eligible = False
         elif (
             concrete_matches >= 2
             and not blank_restriction
+            and not force_possible
             and scheme.for_individuals is not False
             and not scheme.needs_review
         ):

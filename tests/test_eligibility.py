@@ -607,6 +607,7 @@ def test_required_fields_gate_all_five_fields_required():
         age=22,
         income=200_000,
         category="OBC",
+        community="BC",
         gender="FEMALE",
         state="Tamil Nadu",
     )
@@ -615,7 +616,13 @@ def test_required_fields_gate_all_five_fields_required():
     assert len(missing) == 0
 
     # Missing age
-    user_no_age = UserProfile(income=200_000, category="OBC", gender="FEMALE", state="Tamil Nadu")
+    user_no_age = UserProfile(
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+    )
     is_complete, missing = check_required_fields(user_no_age)
     assert is_complete is False
     assert "age" in missing
@@ -798,3 +805,183 @@ def test_satisfied_criteria_contains_only_concrete_matches():
 
     # The concrete match was the age constraint
     assert any("age" in r.lower() for r in result.matched_reasons)
+
+
+# ---------------------------------------------------------------------------
+# Tamil Nadu Community & Specific Income Rule Tests
+# ---------------------------------------------------------------------------
+
+
+def test_pmsp_mbc_user_with_income_3_lakh_not_rejected():
+    """Verify that under PMSP text, an MBC student with income 3L is NOT rejected ('Not eligible'),
+
+    whereas a BC student with income 3L IS rejected.
+    """
+    schemes = load_schemes()
+    pmsp = next((s for s in schemes if s.id == "pmsp"), None)
+    assert pmsp is not None, "pmsp scheme must exist in data/schemes.json"
+
+    # MBC applicant with 3 Lakh income
+    user_mbc = UserProfile(
+        age=14,
+        income=300_000,
+        community="MBC/DNC",
+        category="OBC",
+        gender="MALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_mbc = evaluate_scheme(user_mbc, pmsp)
+    assert res_mbc.status != "Not eligible"
+    assert res_mbc.status == "Possible"
+    assert any("Income limit applies to BC students only" in u for u in res_mbc.unknown_reasons)
+
+    # BC applicant with 3 Lakh income (exceeds ₹1,00,000 BC ceiling)
+    user_bc = UserProfile(
+        age=14,
+        income=300_000,
+        community="BC",
+        category="OBC",
+        gender="MALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_bc = evaluate_scheme(user_bc, pmsp)
+    assert res_bc.status == "Not eligible"
+    assert any("exceeds maximum threshold" in f for f in res_bc.failed_reasons)
+
+
+def test_curated_post_matric_scheme_income_rules():
+    """Verify curated-tn-bc-post-matric applies 2.5L limit to BC, but MBC with 3L gets 'Possible'."""
+    schemes = load_schemes()
+    post_matric = next((s for s in schemes if s.id == "curated-tn-bc-post-matric"), None)
+    assert post_matric is not None, "curated-tn-bc-post-matric must exist in data/schemes.json"
+
+    # MBC applicant with 3 Lakh income -> Possible with note
+    user_mbc = UserProfile(
+        age=20,
+        income=300_000,
+        community="MBC/DNC",
+        category="OBC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_mbc = evaluate_scheme(user_mbc, post_matric)
+    assert res_mbc.status == "Possible"
+    assert any("Income limit applies to BC students only" in u for u in res_mbc.unknown_reasons)
+
+    # BC applicant with 3 Lakh income -> Not eligible (exceeds 2.50 lakh limit)
+    user_bc = UserProfile(
+        age=20,
+        income=300_000,
+        community="BC",
+        category="OBC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_bc = evaluate_scheme(user_bc, post_matric)
+    assert res_bc.status == "Not eligible"
+    assert any("exceeds maximum threshold" in f for f in res_bc.failed_reasons)
+
+
+def test_tn_community_matching_and_name_restriction():
+    """Test concrete match for community match, 'Possible' when text mentions, and 'Not eligible' on name restriction."""
+    # 1. Concrete match when user matches mentioned community
+    scheme_mbc = Scheme(
+        id="tn-mbc-hostel",
+        name="Free Hostel Facility for MBC and DNC College Students",
+        description="Hostel accommodation provided by BC, MBC and Minorities Welfare Department.",
+        states=["Tamil Nadu"],
+        student_required=True,
+        for_individuals=True,
+    )
+    user_mbc = UserProfile(
+        age=19,
+        income=150_000,
+        community="MBC/DNC",
+        category="OBC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_mbc = evaluate_scheme(user_mbc, scheme_mbc)
+    assert any("Tamil Nadu Community" in r or "matches scheme criteria" in r for r in res_mbc.matched_reasons)
+
+    # 2. Scheme with name restricted to SC(A) Arunthathiyar: non-SC(A) applicant is 'Not eligible'
+    scheme_sca = Scheme(
+        id="tn-sca-incentive",
+        name="Special Incentive Award for SC(A) Arunthathiyar Students",
+        states=["Tamil Nadu"],
+        for_individuals=True,
+    )
+    user_sc = UserProfile(
+        age=19,
+        income=150_000,
+        community="SC",
+        category="SC",
+        gender="FEMALE",
+        state="Tamil Nadu",
+        student=True,
+    )
+    res_sc = evaluate_scheme(user_sc, scheme_sca)
+    assert res_sc.status == "Not eligible"
+    assert any("Scheme restricted to SC(A)" in f for f in res_sc.failed_reasons)
+
+    # 3. Scheme mentions communities only in description/eligibility_text, but name is general:
+    # Non-matching user gets 'Possible' with 'Mentions communities: <list>'
+    scheme_gen_name = Scheme(
+        id="tn-gen-scholarship",
+        name="Higher Education Special Scholarship",
+        description="Priority assistance for Backward Classes (BC) and Most Backward Classes (MBC).",
+        states=["Tamil Nadu"],
+        for_individuals=True,
+    )
+    res_gen = evaluate_scheme(user_sc, scheme_gen_name)
+    assert res_gen.status == "Possible"
+    assert any("Mentions communities:" in u for u in res_gen.unknown_reasons)
+
+
+def test_tn_community_required_gate_when_state_is_tamil_nadu():
+    """Verify that check_required_fields requires Community (Tamil Nadu) only when state is Tamil Nadu."""
+    from app.services.eligibility import check_required_fields
+
+    # Tamil Nadu with community -> passes
+    user_tn_ok = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="MBC/DNC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+    ok, missing = check_required_fields(user_tn_ok)
+    assert ok is True
+    assert missing == []
+
+    # Tamil Nadu without community -> fails with Community (Tamil Nadu)
+    user_tn_missing = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community=None,
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+    ok, missing = check_required_fields(user_tn_missing)
+    assert ok is False
+    assert "Community (Tamil Nadu)" in missing
+
+    # Other state (e.g. Kerala) without community -> passes
+    user_kerala = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community=None,
+        gender="MALE",
+        state="Kerala",
+    )
+    ok, missing = check_required_fields(user_kerala)
+    assert ok is True
+    assert missing == []

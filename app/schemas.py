@@ -153,6 +153,11 @@ class RecommendationRequest(BaseModel):
         max_length=50,
         description="Reservation category (General, OBC, SC, ST, EWS, Minority)",
     )
+    community: str | None = Field(
+        default=None,
+        max_length=50,
+        description="Tamil Nadu specific community (OC, BC, BCM, MBC/DNC, SC, SC(A) Arunthathiyar, ST)",
+    )
     student: bool = Field(default=False, description="Whether currently an enrolled student")
     gender: str | None = Field(default=None, max_length=20, description="Candidate gender (FEMALE, MALE, OTHER)")
     state: str | None = Field(default=None, max_length=50, description="State or Union Territory of residence")

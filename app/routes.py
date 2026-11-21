@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app import csrf, limiter
 from app.config import config
-from app.models import EligibilityResult, UserProfile
+from app.models import TN_COMMUNITIES, EligibilityResult, UserProfile
 from app.schemas import (
     IneligibleSchemeItem,
     RecommendationRequest,
@@ -96,6 +96,7 @@ def index() -> str:
         "age": "",
         "income": "",
         "category": "",
+        "community": "",
         "gender": "",
         "state": "",
         "student": "no",
@@ -126,6 +127,8 @@ def index() -> str:
                 form_data["income"] = str(user.income)
             if user.category:
                 form_data["category"] = user.category
+            if user.community:
+                form_data["community"] = user.community
             if user.gender:
                 form_data["gender"] = user.gender
             if user.state:
@@ -135,11 +138,11 @@ def index() -> str:
             elif user.student is False:
                 form_data["student"] = "no"
 
-            # Check if all 5 required fields are present
+            # Check if all required fields are present
             is_complete, missing = check_required_fields(user)
             if not is_complete:
                 gate_message = (
-                    "Form pre-filled from your description. Search is blocked until all 5 required fields "
+                    "Form pre-filled from your description. Search is blocked until all required fields "
                     f"are filled. Please complete: {', '.join(missing)}."
                 )
                 return render_template(
@@ -156,6 +159,7 @@ def index() -> str:
                     form_data=form_data,
                     gate_message=gate_message,
                     all_states=ALL_STATES,
+                    tn_communities=TN_COMMUNITIES,
                 )
 
         else:
@@ -163,6 +167,7 @@ def index() -> str:
             age_raw = request.form.get("age", "").strip()
             income_raw = request.form.get("income", "").strip()
             cat_raw = request.form.get("category", "").strip().upper()
+            community_raw = request.form.get("community", "").strip()
             gender_raw = request.form.get("gender", "").strip().upper()
             state_raw = request.form.get("state", "").strip().title()
 
@@ -175,7 +180,7 @@ def index() -> str:
             farmer_raw = request.form.get("farmer", "no").strip().lower()
             rural_raw = request.form.get("rural", "no").strip().lower()
 
-            if len(cat_raw) > 50 or len(state_raw) > 100:
+            if len(cat_raw) > 50 or len(state_raw) > 100 or len(community_raw) > 50:
                 logger.warning("Structured input exceeded maximum length bounds")
                 abort(400, description="Input string length exceeds permitted limits.")
 
@@ -183,6 +188,7 @@ def index() -> str:
                 "age": age_raw,
                 "income": income_raw,
                 "category": cat_raw,
+                "community": community_raw,
                 "gender": gender_raw,
                 "state": state_raw,
                 "student": "yes" if student_raw in ("yes", "true", "1") else "no",
@@ -198,6 +204,7 @@ def index() -> str:
             age = int(age_raw) if (age_raw.isdigit() and 0 <= int(age_raw) <= 120) else None
             clean_income = income_raw.replace(",", "")
             income = int(clean_income) if (clean_income.isdigit() and 0 <= int(clean_income) <= 100_000_000) else None
+            community = community_raw if community_raw else None
             category = cat_raw if cat_raw and cat_raw not in ("ANY", "ALL", "") else None
             gender = gender_raw if gender_raw and gender_raw not in ("ALL", "") else None
             state = state_raw if state_raw and state_raw not in ("All", "") else None
@@ -215,6 +222,7 @@ def index() -> str:
                 age=age,
                 income=income,
                 category=category,
+                community=community,
                 gender=gender,
                 state=state,
                 student=student,
@@ -225,14 +233,14 @@ def index() -> str:
                 senior_citizen=senior_citizen,
                 farmer=farmer,
                 rural=rural,
-                raw_text=f"Structured: Age={age}, Income={income}, Category={category}, State={state}",
+                raw_text=f"Structured: Age={age}, Income={income}, Category={category}, Community={community}, State={state}",
             )
 
-        # Gate: all 5 required fields must be filled
+        # Gate: all required fields must be filled
         is_complete, missing_fields = check_required_fields(user)
         if not is_complete:
             gate_message = (
-                f"Search blocked: Please fill in all 5 required fields before searching: {', '.join(missing_fields)}."
+                f"Search blocked: Please fill in all required fields before searching: {', '.join(missing_fields)}."
             )
             return render_template(
                 "index.html",
@@ -248,6 +256,7 @@ def index() -> str:
                 form_data=form_data,
                 gate_message=gate_message,
                 all_states=ALL_STATES,
+                tn_communities=TN_COMMUNITIES,
             )
 
         # Profile view model for confirmation pills
@@ -255,6 +264,7 @@ def index() -> str:
             "age": user.age,
             "income": user.income,
             "category": user.category,
+            "community": user.community,
             "gender": user.gender,
             "state": user.state,
             "student": user.student,
@@ -331,6 +341,7 @@ def index() -> str:
         form_data=form_data,
         gate_message=None,
         all_states=ALL_STATES,
+        tn_communities=TN_COMMUNITIES,
     )
 
 
@@ -395,6 +406,7 @@ def api_recommend() -> Any:
             income=req.income,
             student=req.student,
             category=req.category,
+            community=req.community,
             gender=req.gender,
             state=req.state,
             disability=req.disability,
@@ -482,6 +494,7 @@ def api_recommend() -> Any:
             "income": user.income,
             "student": user.student,
             "category": user.category,
+            "community": user.community,
             "gender": user.gender,
             "state": user.state,
         },
