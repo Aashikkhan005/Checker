@@ -168,6 +168,22 @@ class RecommendationRequest(BaseModel):
     senior_citizen: bool = Field(default=False, description="Whether candidate is a senior citizen")
     farmer: bool = Field(default=False, description="Whether candidate is a farmer or agricultural worker")
     rural: bool = Field(default=False, description="Whether candidate resides in a rural area (False = urban)")
+    education_level: str | None = Field(
+        default=None,
+        max_length=50,
+        description="Current or highest education level (e.g. School (up to 10th), Higher secondary (11th-12th), ITI/Diploma, Undergraduate, Postgraduate, PhD, Not studying)",
+    )
+
+    @model_validator(mode="after")
+    def validate_age_education(self) -> RecommendationRequest:
+        """Reject age under 18 with Postgraduate or PhD education level."""
+        if self.age is not None and self.age < 18 and self.education_level:
+            from app.models import normalize_education_level
+
+            norm = normalize_education_level(self.education_level)
+            if norm in ("Postgraduate", "PhD"):
+                raise ValueError("Age under 18 cannot be combined with Postgraduate or PhD education level.")
+        return self
 
 
 class SchemeResultItem(BaseModel):

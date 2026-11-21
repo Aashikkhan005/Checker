@@ -7,6 +7,7 @@ HTML views with CSRF security and a public REST JSON API endpoint with Pydantic 
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 from typing import Any
 
@@ -16,11 +17,13 @@ from pydantic import ValidationError
 from app import csrf, limiter
 from app.config import config
 from app.models import (
+    EDUCATION_LEVELS,
     TN_COMMUNITIES,
     TN_COMMUNITY_TO_CENTRAL,
     EligibilityResult,
     UserProfile,
     normalize_tn_community,
+    validate_age_education_level,
 )
 from app.schemas import (
     IneligibleSchemeItem,
@@ -153,6 +156,7 @@ def index() -> str:
         "gender": "",
         "state": "",
         "student": "no",
+        "education_level": "",
         "disability": "no",
         "bpl": "no",
         "minority": "no",
@@ -187,6 +191,8 @@ def index() -> str:
             "community",
             "gender",
             "state",
+            "student",
+            "education_level",
             "details",
             "page_likely",
             "page_possible",
@@ -229,7 +235,31 @@ def index() -> str:
                         gate_message=err_msg,
                         all_states=ALL_STATES,
                         tn_communities=TN_COMMUNITIES,
+                        education_levels=EDUCATION_LEVELS,
                     )
+            is_valid_edu, edu_err_msg = validate_age_education_level(user.age, user.education_level)
+            if not is_valid_edu:
+                return render_template(
+                    "index.html",
+                    likely_eligible=[],
+                    possible=[],
+                    eligible=[],
+                    not_eligible=[],
+                    likely_pagination=empty_pagination(),
+                    possible_pagination=empty_pagination(),
+                    not_eligible_pagination=empty_pagination(),
+                    query_params={},
+                    user_query=user_query,
+                    parsed_profile=None,
+                    missing_fields=[],
+                    has_searched=has_searched,
+                    active_tab="nlp",
+                    form_data=form_data,
+                    gate_message=edu_err_msg,
+                    all_states=ALL_STATES,
+                    tn_communities=TN_COMMUNITIES,
+                    education_levels=EDUCATION_LEVELS,
+                )
             if user.age is not None:
                 form_data["age"] = str(user.age)
             if user.income is not None:
@@ -246,6 +276,8 @@ def index() -> str:
                 form_data["student"] = "yes"
             elif user.student is False:
                 form_data["student"] = "no"
+            if user.education_level:
+                form_data["education_level"] = user.education_level
 
             # Check if all required fields are present
             is_complete, missing = check_required_fields(user)
@@ -273,6 +305,7 @@ def index() -> str:
                     gate_message=gate_message,
                     all_states=ALL_STATES,
                     tn_communities=TN_COMMUNITIES,
+                    education_levels=EDUCATION_LEVELS,
                 )
 
         else:
@@ -285,6 +318,7 @@ def index() -> str:
             state_raw = data_src.get("state", "").strip().title()
 
             student_raw = data_src.get("student", "no").strip().lower()
+            education_level_raw = data_src.get("education_level", "").strip()
             disability_raw = data_src.get("disability", "no").strip().lower()
             bpl_raw = data_src.get("bpl", "no").strip().lower()
             minority_raw = data_src.get("minority", "no").strip().lower()
@@ -293,7 +327,7 @@ def index() -> str:
             farmer_raw = data_src.get("farmer", "no").strip().lower()
             rural_raw = data_src.get("rural", "no").strip().lower()
 
-            if len(cat_raw) > 50 or len(state_raw) > 100 or len(community_raw) > 50:
+            if len(cat_raw) > 50 or len(state_raw) > 100 or len(community_raw) > 50 or len(education_level_raw) > 50:
                 logger.warning("Structured input exceeded maximum length bounds")
                 abort(400, description="Input string length exceeds permitted limits.")
 
@@ -305,6 +339,7 @@ def index() -> str:
                 "gender": gender_raw,
                 "state": state_raw,
                 "student": "yes" if student_raw in ("yes", "true", "1") else "no",
+                "education_level": education_level_raw,
                 "disability": "yes" if disability_raw in ("yes", "true", "1") else "no",
                 "bpl": "yes" if bpl_raw in ("yes", "true", "1") else "no",
                 "minority": "yes" if minority_raw in ("yes", "true", "1") else "no",
@@ -344,7 +379,33 @@ def index() -> str:
                         gate_message=err_msg,
                         all_states=ALL_STATES,
                         tn_communities=TN_COMMUNITIES,
+                        education_levels=EDUCATION_LEVELS,
                     )
+
+            # Sanity rule: age under 18 with Postgraduate or PhD level
+            is_valid_edu, edu_err_msg = validate_age_education_level(age, education_level_raw)
+            if not is_valid_edu:
+                return render_template(
+                    "index.html",
+                    likely_eligible=[],
+                    possible=[],
+                    eligible=[],
+                    not_eligible=[],
+                    likely_pagination=empty_pagination(),
+                    possible_pagination=empty_pagination(),
+                    not_eligible_pagination=empty_pagination(),
+                    query_params={},
+                    user_query=user_query,
+                    parsed_profile=None,
+                    missing_fields=[],
+                    has_searched=has_searched,
+                    active_tab="structured",
+                    form_data=form_data,
+                    gate_message=edu_err_msg,
+                    all_states=ALL_STATES,
+                    tn_communities=TN_COMMUNITIES,
+                    education_levels=EDUCATION_LEVELS,
+                )
 
             if is_tn:
                 # When state is Tamil Nadu, derive central category from Community
@@ -376,6 +437,7 @@ def index() -> str:
                 gender=gender,
                 state=state,
                 student=student,
+                education_level=education_level_raw if education_level_raw else None,
                 disability=disability,
                 bpl=bpl,
                 minority=minority,
@@ -411,6 +473,7 @@ def index() -> str:
                 gate_message=gate_message,
                 all_states=ALL_STATES,
                 tn_communities=TN_COMMUNITIES,
+                education_levels=EDUCATION_LEVELS,
             )
 
         # Profile view model for confirmation pills
@@ -422,6 +485,7 @@ def index() -> str:
             "gender": user.gender,
             "state": user.state,
             "student": user.student,
+            "education_level": user.education_level,
             "disability": user.disability,
             "bpl": user.bpl,
             "minority": user.minority,
@@ -441,6 +505,7 @@ def index() -> str:
             "gender": form_data["gender"],
             "state": form_data["state"],
             "student": form_data["student"],
+            "education_level": form_data["education_level"],
             "disability": form_data["disability"],
             "bpl": form_data["bpl"],
             "minority": form_data["minority"],
@@ -531,6 +596,7 @@ def index() -> str:
         gate_message=None,
         all_states=ALL_STATES,
         tn_communities=TN_COMMUNITIES,
+        education_levels=EDUCATION_LEVELS,
     )
 
 
@@ -595,7 +661,7 @@ def api_recommend() -> Any:
             {
                 "error": "Validation Error",
                 "message": "Invalid request parameters.",
-                "details": e.errors(),
+                "details": json.loads(e.json()),
             }
         ), 400
 
@@ -603,11 +669,18 @@ def api_recommend() -> Any:
     missing_fields: list[str] = []
     if req.query:
         user, missing_fields = parse_user_input(req.query)
+        is_valid_edu, edu_err_msg = validate_age_education_level(user.age, user.education_level)
+        if not is_valid_edu:
+            return jsonify({"error": "Invalid Education Level", "message": edu_err_msg}), 400
         if user.community and user.category:
             is_valid, err_msg = validate_community_category(user.community, user.category, user.state)
             if not is_valid:
                 return jsonify({"error": "Contradictory Selection", "message": err_msg}), 400
     else:
+        is_valid_edu, edu_err_msg = validate_age_education_level(req.age, req.education_level)
+        if not is_valid_edu:
+            return jsonify({"error": "Invalid Education Level", "message": edu_err_msg}), 400
+
         # Validate contradictory community and category combination
         if req.community and req.category:
             is_valid, err_msg = validate_community_category(req.community, req.category, req.state)
@@ -625,6 +698,7 @@ def api_recommend() -> Any:
             age=req.age,
             income=req.income,
             student=req.student,
+            education_level=req.education_level,
             category=cat,
             community=req.community,
             gender=req.gender,
@@ -715,6 +789,7 @@ def api_recommend() -> Any:
             "age": user.age,
             "income": user.income,
             "student": user.student,
+            "education_level": user.education_level,
             "category": user.category,
             "community": user.community,
             "gender": user.gender,

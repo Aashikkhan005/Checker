@@ -761,6 +761,14 @@ class TamilNaduCommunityRule(EligibilityRule):
         return "Tamil Nadu Community"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        is_tn_user = bool((user.state and user.state.strip().title() == "Tamil Nadu") or user.community)
+        if not is_tn_user:
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="passed",
+                message="Not applicable outside Tamil Nadu",
+            )
+
         # Check scheme text (name, description, eligibility_text, beneficiary_type)
         scheme_full_text = (
             f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''} {scheme.beneficiary_type or ''}"
@@ -906,6 +914,179 @@ def has_minimum_profile(user: UserProfile) -> tuple[bool, list[str]]:
     return known_count >= 2, missing
 
 
+POST_MATRIC_LEVELS: set[str] = {
+    "Higher secondary (11th-12th)",
+    "ITI/Diploma",
+    "Undergraduate",
+    "Postgraduate",
+    "PhD",
+}
+
+
+def extract_scheme_education_levels(scheme: Scheme) -> set[str]:
+    """Extract required or mentioned education levels from scheme metadata.
+
+    Searches name + description + eligibility_text using word-boundary, case-insensitive keywords:
+    - school / pre-matric / 9th / 10th / 11th / 12th
+    - ITI / diploma
+    - undergraduate / UG / B.Tech / B.E. / degree
+    - postgraduate / PG / Master / M.Phil / PhD
+    """
+    text = f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''}"
+    levels: set[str] = set()
+
+    # 1. PhD / Doctoral
+    if re.search(r"\b(ph\.?\s*d|phd|doctorate|doctoral)\b", text, re.IGNORECASE):
+        levels.add("PhD")
+
+    # 2. Postgraduate / Master / M.Phil
+    if re.search(
+        r"\b(postgraduate(?:s)?|post[\s-]graduate(?:s)?|\bpg\b|master(?:\'s)?|m\.?\s*tech|mtech|m\.?\s*sc|msc|m\.?\s*phil|mphil)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        levels.add("Postgraduate")
+
+    # 3. Undergraduate / Degree / B.Tech / B.E.
+    if re.search(
+        r"\b(undergraduate(?:s)?|under[\s-]graduate(?:s)?|\bug\b|b\.?\s*tech|btech|b\.e\.|b\.e\b|bachelor(?:\'s)?|(?<!post[\s-])degree(?!\s+of\s+disability)|(?<!post[\s-])graduation)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        levels.add("Undergraduate")
+
+    # 4. ITI / Diploma / Polytechnic
+    if re.search(r"\b(iti|diploma|polytechnic)\b", text, re.IGNORECASE):
+        levels.add("ITI/Diploma")
+
+    # 5. Higher Secondary / 11th / 12th / Intermediate / +2
+    if re.search(
+        r"\b(higher[\s-]?secondary|senior[\s-]?secondary|intermediate|\b11th\b|\b12th\b|class\s*(?:xi|xii|11|12)\b|standard\s*(?:xi|xii|11|12)\b|\+2)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        levels.add("Higher secondary (11th-12th)")
+
+    # 6. School / Pre-Matric / 9th / 10th
+    if re.search(
+        r"\b(pre[\s-]?matric|primary\s+school|middle\s+school|elementary\s+school|\b9th\b|\b10th\b|class\s*(?:ix|x|[1-9]|10)\b|standard\s*(?:ix|x|[1-9]|10)\b)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        levels.add("School (up to 10th)")
+
+    # 7. Post-Matric covers all post-10th levels
+    if re.search(r"\bpost[\s-]?matric\b", text, re.IGNORECASE):
+        levels.update(POST_MATRIC_LEVELS)
+        levels.discard("School (up to 10th)")
+    elif re.search(r"\bschool(s|ing)?\b", text, re.IGNORECASE):
+        levels.add("School (up to 10th)")
+        levels.add("Higher secondary (11th-12th)")
+
+    return levels
+
+
+def is_explicitly_restricted_by_name_or_beneficiary(scheme: Scheme, user_level: str | None) -> bool:
+    """Check if scheme NAME or beneficiary_type explicitly restricts candidate level.
+
+    Examples from prompt: 'Post-Matric', 'PhD'.
+    When restricted, candidate not in the allowed levels gets 'Not eligible'.
+    """
+    header_text = f"{scheme.name} {scheme.beneficiary_type or ''}"
+
+    if re.search(r"\bpost[\s-]?matric\b", header_text, re.IGNORECASE):
+        return user_level in ("School (up to 10th)", "Not studying")
+
+    if re.search(r"\bpre[\s-]?matric\b", header_text, re.IGNORECASE):
+        return user_level != "School (up to 10th)"
+
+    if re.search(r"\b(ph\.?\s*d|phd|doctorate|doctoral)\b", header_text, re.IGNORECASE):
+        return user_level != "PhD"
+
+    if re.search(
+        r"\b(postgraduate|post[\s-]graduate|\bpg\b|master(?:\'s)?|m\.?\s*tech|mtech|m\.?\s*sc|msc|m\.?\s*phil|mphil)\b",
+        header_text,
+        re.IGNORECASE,
+    ):
+        return user_level not in ("Postgraduate", "PhD")
+
+    if re.search(
+        r"\b(undergraduate|under[\s-]graduate|\bug\b|b\.?\s*tech|btech|b\.e\.|b\.e\b|bachelor(?:\'s)?)\b",
+        header_text,
+        re.IGNORECASE,
+    ):
+        return user_level != "Undergraduate"
+
+    if re.search(r"\b(iti|diploma|polytechnic)\b", header_text, re.IGNORECASE):
+        return user_level != "ITI/Diploma"
+
+    if re.search(
+        r"\b(higher[\s-]?secondary|senior[\s-]?secondary|intermediate|\b11th\b|\b12th\b)\b",
+        header_text,
+        re.IGNORECASE,
+    ):
+        return user_level != "Higher secondary (11th-12th)"
+
+    if re.search(r"\bschool(s|ing)?\b", header_text, re.IGNORECASE):
+        return user_level not in ("School (up to 10th)", "Higher secondary (11th-12th)")
+
+    return False
+
+
+class EducationLevelRule(EligibilityRule):
+    """Verifies candidate education level against scheme educational criteria."""
+
+    @property
+    def name(self) -> str:
+        return "Education Level"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        named_levels = extract_scheme_education_levels(scheme)
+        if not named_levels:
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="passed",
+                message="No specific education level restriction",
+            )
+
+        if user.education_level is not None:
+            if user.education_level in named_levels:
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="passed",
+                    message=f"Education level matches scheme criteria ({user.education_level})",
+                )
+
+            if is_explicitly_restricted_by_name_or_beneficiary(scheme, user.education_level):
+                sorted_levels = ", ".join(sorted(named_levels))
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="failed",
+                    message=f"Scheme is restricted to {sorted_levels}; current level is {user.education_level}",
+                )
+
+            sorted_levels = ", ".join(sorted(named_levels))
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message=f"Mentions levels: {sorted_levels}",
+            )
+
+        if is_explicitly_restricted_by_name_or_beneficiary(scheme, None):
+            sorted_levels = ", ".join(sorted(named_levels))
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message=f"Mentions levels: {sorted_levels}",
+            )
+
+        return RuleEvaluation(
+            rule_name=self.name,
+            status="unknown",
+            message="Education level not specified",
+        )
+
+
 def is_scheme_for_user_state(scheme: Scheme, user_state: str | None) -> bool:
     """Verify if a scheme applies to user's state or nationwide."""
     if not user_state or not user_state.strip() or user_state.strip().upper() in ("", "ALL", "ANY"):
@@ -945,6 +1126,7 @@ class RuleEngine:
             FarmerRule(),
             ResidenceRule(),
             TamilNaduCommunityRule(),
+            EducationLevelRule(),
         ]
 
     @staticmethod
@@ -978,7 +1160,15 @@ class RuleEngine:
             return scheme.student_required is True
 
         if isinstance(rule, TamilNaduCommunityRule):
-            return True
+            return bool(
+                user.community
+                and extract_mentioned_tn_communities(
+                    f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''}"
+                )
+            )
+
+        if isinstance(rule, EducationLevelRule):
+            return bool(extract_scheme_education_levels(scheme))
 
         return isinstance(
             rule,
@@ -1050,8 +1240,10 @@ class RuleEngine:
         # Check if the user left a field blank that the scheme restricts
         blank_restriction = self._has_blank_restriction(user, scheme)
 
-        force_possible = any("Mentions communities:" in u for u in unknown_reasons) or any(
-            "Income limit applies to BC students only" in u for u in unknown_reasons
+        force_possible = (
+            any("Mentions communities:" in u for u in unknown_reasons)
+            or any("Income limit applies to BC students only" in u for u in unknown_reasons)
+            or any("Mentions levels:" in u for u in unknown_reasons)
         )
 
         if failed_reasons:

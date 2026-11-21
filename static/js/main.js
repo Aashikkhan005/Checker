@@ -9,6 +9,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initScoreChart();
     initModifyQueryButton();
     initTamilNaduCommunityToggle();
+    initEducationLevelToggle();
     initTooltips();
 });
 
@@ -209,6 +210,35 @@ function initTamilNaduCommunityToggle() {
     }
 
     stateSelect.addEventListener("change", function () {
+        updateVisibility(true);
+    });
+    updateVisibility(false);
+}
+
+/**
+ * Handle conditional display for Education Level dropdown.
+ * Show when Enrolled Student is Yes.
+ */
+function initEducationLevelToggle() {
+    const studentSelect = document.getElementById("struct-student");
+    const eduGroup = document.getElementById("education-level-group");
+    const eduSelect = document.getElementById("struct-education-level");
+
+    if (!studentSelect || !eduGroup) return;
+
+    function updateVisibility(isUserChange = false) {
+        const isStudent = (studentSelect.value || "").trim().toLowerCase() === "yes";
+        if (isStudent) {
+            eduGroup.classList.remove("d-none");
+        } else {
+            eduGroup.classList.add("d-none");
+            if (isUserChange && eduSelect) {
+                eduSelect.value = "";
+            }
+        }
+    }
+
+    studentSelect.addEventListener("change", function () {
         updateVisibility(true);
     });
     updateVisibility(false);

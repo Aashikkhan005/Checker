@@ -344,6 +344,50 @@ def parse_state(text: str) -> str | None:
     return None
 
 
+def parse_education_level(text: str) -> str | None:
+    """Detect current or highest education level from input text.
+
+    Args:
+        text: User input string.
+
+    Returns:
+        Canonical education level string or None.
+    """
+    clean_text = (text or "").lower()
+
+    if re.search(r"\b(ph\.?\s*d|phd|doctorate|doctoral)\b", clean_text, re.IGNORECASE):
+        return "PhD"
+    if re.search(
+        r"\b(postgraduate(?:s)?|post[\s-]graduate(?:s)?|\bpg\b|master(?:\'s)?|m\.?\s*tech|mtech|m\.?\s*sc|msc|m\.?\s*phil|mphil)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "Postgraduate"
+    if re.search(
+        r"\b(undergraduate(?:s)?|under[\s-]graduate(?:s)?|\bug\b|b\.?\s*tech|btech|b\.e\.|b\.e\b|bachelor(?:\'s)?|college\s+student|engineering\s+student)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "Undergraduate"
+    if re.search(r"\b(iti|diploma|polytechnic)\b", clean_text, re.IGNORECASE):
+        return "ITI/Diploma"
+    if re.search(
+        r"\b(higher[\s-]?secondary|senior[\s-]?secondary|intermediate|\b11th\b|\b12th\b|class\s*(?:xi|xii|11|12)\b|\+2)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "Higher secondary (11th-12th)"
+    if re.search(
+        r"\b(pre[\s-]?matric|primary\s+school|middle\s+school|elementary\s+school|high\s+school|\b9th\b|\b10th\b|class\s*(?:ix|x|[1-9]|10)\b|standard\s*(?:ix|x|[1-9]|10)\b|school\s+student)\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        return "School (up to 10th)"
+    if re.search(r"\b(not\s+studying|working|employed|job|unemployed)\b", clean_text, re.IGNORECASE):
+        return "Not studying"
+    return None
+
+
 def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
     """Convert unformatted citizen query into a structured UserProfile and missing fields list.
 
@@ -360,6 +404,7 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
     age = parse_age(text)
     income = parse_income(text)
     student = parse_student_status(text)
+    education_level = parse_education_level(text)
     community = parse_community(text)
     category = parse_category(text)
     if community and not category:
@@ -375,6 +420,7 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
         gender=gender,
         state=state,
         community=community,
+        education_level=education_level,
         raw_text=raw_text,
     )
 

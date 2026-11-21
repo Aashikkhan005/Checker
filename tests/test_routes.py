@@ -565,6 +565,71 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(res_page.status_code, 200)
         self.assertIn(b'<link rel="icon" type="image/x-icon" href="/static/favicon.ico">', res_page.data)
 
+    def test_sanity_rule_form_rejection(self):
+        """Age under 18 with Postgraduate level in web form is rejected with clear gate message."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "17",
+                "income": "200000",
+                "category": "GENERAL",
+                "gender": "MALE",
+                "state": "Maharashtra",
+                "student": "yes",
+                "education_level": "Postgraduate",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        self.assertIn("Age under 18 cannot be combined with Postgraduate or PhD education level", html)
+
+    def test_sanity_rule_api_rejection(self):
+        """Age under 18 with Postgraduate level in REST API is rejected with HTTP 400."""
+        payload = {
+            "age": 16,
+            "income": 200000,
+            "category": "GENERAL",
+            "gender": "MALE",
+            "state": "Maharashtra",
+            "student": True,
+            "education_level": "PhD",
+        }
+        res = self.client.post("/api/recommend", json=payload)
+        self.assertEqual(res.status_code, 400)
+        data = res.get_json()
+        self.assertTrue(
+            "Invalid Education Level" in data.get("error", "") or "Validation Error" in data.get("error", "")
+        )
+
+    def test_dr_ambedkar_overseas_loan_search_web_integration(self):
+        """17yo student from Tamil Nadu with BC community: Ambedkar scheme is in Possible, not Likely."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "17",
+                "income": "200000",
+                "state": "Tamil Nadu",
+                "community": "BC",
+                "gender": "MALE",
+                "student": "yes",
+                "education_level": "Higher secondary (11th-12th)",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        self.assertIn("Likely Eligible Schemes", html)
+        self.assertIn("Possible Schemes", html)
+        # Verify Ambedkar overseas loan is NOT rendered under Likely Eligible Schemes
+        parts = html.split("Possible Schemes")
+        likely_part = parts[0]
+        self.assertNotIn("Dr Ambedkar Central Sector Scheme of Interest Subsidy", likely_part)
+
 
 if __name__ == "__main__":
     unittest.main()

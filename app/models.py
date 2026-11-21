@@ -20,6 +20,17 @@ TN_COMMUNITIES: list[str] = [
     "ST",
 ]
 
+# Canonical education levels
+EDUCATION_LEVELS: list[str] = [
+    "School (up to 10th)",
+    "Higher secondary (11th-12th)",
+    "ITI/Diploma",
+    "Undergraduate",
+    "Postgraduate",
+    "PhD",
+    "Not studying",
+]
+
 # Mapping of Tamil Nadu communities to Central reservation categories
 TN_COMMUNITY_TO_CENTRAL: dict[str, str] = {
     "OC": "GENERAL",
@@ -70,6 +81,72 @@ def normalize_tn_community(comm: str | None) -> str | None:
     return cleaned
 
 
+def normalize_education_level(val: str | None) -> str | None:
+    """Normalize education level string to canonical representation."""
+    if not val:
+        return None
+    cleaned = val.strip()
+    low = cleaned.lower()
+    for canonical in EDUCATION_LEVELS:
+        if low == canonical.lower():
+            return canonical
+    if "phd" in low or "ph.d" in low or "doctorate" in low or "doctoral" in low:
+        return "PhD"
+    if "postgrad" in low or "post-grad" in low or "master" in low or "pg" in low.split():
+        return "Postgraduate"
+    if (
+        "undergrad" in low
+        or "under-grad" in low
+        or "bachelor" in low
+        or "ug" in low.split()
+        or "degree" in low
+        or "b.tech" in low
+        or "btech" in low
+        or "b.e" in low
+    ):
+        return "Undergraduate"
+    if "iti" in low.split() or "diploma" in low or "polytechnic" in low:
+        return "ITI/Diploma"
+    if "higher secondary" in low or "11th" in low or "12th" in low or "intermediate" in low or "+2" in low:
+        return "Higher secondary (11th-12th)"
+    if "school" in low or "pre-matric" in low or "prematric" in low or "10th" in low or "9th" in low or "matric" in low:
+        return "School (up to 10th)"
+    if "not studying" in low or "working" in low or "employed" in low:
+        return "Not studying"
+    return cleaned
+
+
+def infer_education_level_from_age(age: int | None, student: bool = False) -> str | None:
+    """Default education level based on age when not provided ('no guess').
+
+    - age <= 15: School (up to 10th)
+    - 16 <= age <= 17: Higher secondary (11th-12th)
+    - age >= 18 and not student: Not studying
+    - age >= 18 and student: None (no guess between ITI, UG, PG, PhD)
+    """
+    if age is None:
+        return None
+    if age <= 15:
+        return "School (up to 10th)"
+    if 16 <= age <= 17:
+        return "Higher secondary (11th-12th)"
+    if not student:
+        return "Not studying"
+    return None
+
+
+def validate_age_education_level(age: int | None, education_level: str | None) -> tuple[bool, str | None]:
+    """Ensure age under 18 cannot be combined with Postgraduate or PhD level."""
+    if age is not None and age < 18 and education_level:
+        norm = normalize_education_level(education_level)
+        if norm in ("Postgraduate", "PhD"):
+            return (
+                False,
+                "Age under 18 cannot be combined with Postgraduate or PhD education level. Please check your age or education level.",
+            )
+    return True, None
+
+
 @dataclass
 class UserProfile:
     """Extracted citizen profile from freeform user input or structured form.
@@ -83,6 +160,7 @@ class UserProfile:
         state: Optional Indian state or union territory.
         raw_text: Original raw input string for auditability.
         community: Optional Tamil Nadu community (OC, BC, BCM, MBC/DNC, SC, SC(A) Arunthathiyar, ST).
+        education_level: Optional current or highest education level.
     """
 
     age: int | None = None
@@ -101,6 +179,7 @@ class UserProfile:
     rural: bool = False
     rural_urban: str | None = None
     community: str | None = None
+    education_level: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize attributes on initialization."""
@@ -123,6 +202,12 @@ class UserProfile:
         self.senior_citizen = bool(self.senior_citizen)
         self.farmer = bool(self.farmer)
         self.rural = bool(self.rural)
+
+        # Normalize education level if provided, or infer from age
+        if self.education_level is not None:
+            self.education_level = normalize_education_level(self.education_level)
+        if not self.education_level and self.age is not None:
+            self.education_level = infer_education_level_from_age(self.age, bool(self.student))
 
         # Normalize and map Tamil Nadu community
         if self.community is not None:

@@ -1062,3 +1062,125 @@ def test_non_tn_states_keep_category():
     )
     assert user.category == "EWS"
     assert user.state == "Maharashtra"
+
+
+# ---------------------------------------------------------------------------
+# Education Level & Sanity Tests
+# ---------------------------------------------------------------------------
+
+
+def test_education_level_defaulting_by_age():
+    """Verify education level defaults to age level when not provided ('no guess')."""
+    # Age <= 15: School (up to 10th)
+    u_school = UserProfile(age=14)
+    assert u_school.education_level == "School (up to 10th)"
+
+    # Age 16-17: Higher secondary (11th-12th)
+    u_hs = UserProfile(age=17)
+    assert u_hs.education_level == "Higher secondary (11th-12th)"
+
+    # Age >= 18 and not student: Not studying
+    u_working = UserProfile(age=25, student=False)
+    assert u_working.education_level == "Not studying"
+
+    # Age >= 18 and student: None (no guess between ITI, UG, PG, PhD)
+    u_student = UserProfile(age=25, student=True)
+    assert u_student.education_level is None
+
+
+def test_age_education_level_sanity_check():
+    """Verify sanity rule: age under 18 cannot be combined with Postgraduate or PhD."""
+    from app.models import validate_age_education_level
+
+    # Under 18 with PG or PhD -> rejected
+    valid, msg = validate_age_education_level(17, "Postgraduate")
+    assert valid is False
+    assert "Age under 18 cannot be combined with Postgraduate or PhD" in (msg or "")
+
+    valid, msg = validate_age_education_level(16, "PhD")
+    assert valid is False
+    assert "Age under 18 cannot be combined with Postgraduate or PhD" in (msg or "")
+
+    # Under 18 with other levels -> allowed
+    valid, msg = validate_age_education_level(17, "Higher secondary (11th-12th)")
+    assert valid is True
+    assert msg is None
+
+    # 18 or older with PG or PhD -> allowed
+    valid, msg = validate_age_education_level(23, "Postgraduate")
+    assert valid is True
+    assert msg is None
+
+
+def test_dr_ambedkar_overseas_loan_17yo_not_likely_eligible():
+    """Dr Ambedkar overseas loan scheme: 17yo at school level must NOT be 'Likely eligible'."""
+    from app.services.eligibility import default_rule_engine
+
+    schemes = load_schemes()
+    ambedkar = next((s for s in schemes if s.id == "dacssiselosobcebc"), None)
+    assert ambedkar is not None, "Dr Ambedkar overseas loan scheme dacssiselosobcebc must exist in catalog"
+
+    # 17-year-old student at higher secondary school level
+    u17 = UserProfile(
+        age=17,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        student=True,
+        education_level="Higher secondary (11th-12th)",
+    )
+
+    res = default_rule_engine.evaluate(u17, ambedkar)
+    # Must NOT be 'Likely eligible'; it must be 'Possible' due to mentions levels
+    assert res.status == "Possible"
+    assert any("Mentions levels:" in u for u in res.unknown_reasons)
+    assert "Postgraduate" in str(res.unknown_reasons)
+
+
+def test_dr_ambedkar_overseas_loan_23yo_postgraduate_likely_eligible():
+    """Dr Ambedkar overseas loan scheme: 23yo postgraduate student IS 'Likely eligible'."""
+    from app.services.eligibility import default_rule_engine
+
+    schemes = load_schemes()
+    ambedkar = next((s for s in schemes if s.id == "dacssiselosobcebc"), None)
+    assert ambedkar is not None
+
+    u23 = UserProfile(
+        age=23,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        student=True,
+        education_level="Postgraduate",
+    )
+
+    res = default_rule_engine.evaluate(u23, ambedkar)
+    assert res.status == "Likely eligible"
+    assert any("Education level matches scheme criteria" in m for m in res.matched_reasons)
+
+
+def test_post_matric_scheme_name_restriction_for_school_student():
+    """Post-Matric explicit name restriction: School student is 'Not eligible'."""
+    from app.services.eligibility import default_rule_engine
+
+    schemes = load_schemes()
+    pm_scheme = next((s for s in schemes if "Post-Matric" in s.name and "SC" in s.name), None)
+    assert pm_scheme is not None
+
+    u_school = UserProfile(
+        age=14,
+        income=100_000,
+        category="SC",
+        gender="MALE",
+        state="Tamil Nadu",
+        student=True,
+        education_level="School (up to 10th)",
+    )
+
+    res = default_rule_engine.evaluate(u_school, pm_scheme)
+    assert res.status == "Not eligible"
+    assert any("Scheme is restricted to" in f for f in res.failed_reasons)
