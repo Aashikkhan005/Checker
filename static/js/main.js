@@ -9,7 +9,20 @@ document.addEventListener("DOMContentLoaded", function () {
     initScoreChart();
     initModifyQueryButton();
     initTamilNaduCommunityToggle();
+    initTooltips();
 });
+
+/**
+ * Initialize Bootstrap tooltips for relevance aids and accessible hints
+ */
+function initTooltips() {
+    if (typeof bootstrap !== "undefined" && bootstrap.Tooltip) {
+        const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+        tooltipTriggerList.map(function (tooltipTriggerEl) {
+            return new bootstrap.Tooltip(tooltipTriggerEl);
+        });
+    }
+}
 
 /**
  * Handle Modify Query smooth scroll button without inline onclick handlers

@@ -176,7 +176,8 @@ class SchemeResultItem(BaseModel):
     id: str
     name: str
     type: str = "General"
-    score: float = 0.0
+    rules_matched: int = 0
+    relevance: str = "Medium"  # "Low", "Medium", "High"
     status: str = "Possible"  # "Likely eligible", "Possible", "Not eligible"
     description: str | None = None
     benefits: str | None = None

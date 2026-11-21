@@ -8,6 +8,7 @@
     <!-- Vendor CSS (Self-Hosted) -->
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
 
     <!-- Vendor Chart.js (Self-Hosted) -->
     <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}" nonce="{{ csp_nonce() }}"></script>
@@ -295,16 +296,16 @@
 
                 <!-- Case 1: Likely Eligible Schemes -->
                 {% if likely_eligible %}
-                <section aria-labelledby="likely-eligible-schemes-heading" class="mb-4">
+                <section id="likely-eligible-section" aria-labelledby="likely-eligible-schemes-heading" class="mb-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h2 id="likely-eligible-schemes-heading" class="h4 mb-0 text-success fw-bold">
-                            ✅ Likely Eligible Schemes ({{ likely_eligible|length }})
+                            ✅ Likely Eligible Schemes ({{ likely_pagination.total_items }})
                         </h2>
-                        <span class="badge bg-success-subtle text-success border">High Match Fit</span>
+                        <span class="text-muted small">Showing {{ likely_pagination.start_item }}-{{ likely_pagination.end_item }} of {{ likely_pagination.total_items }}</span>
                     </div>
 
                     {% for s in likely_eligible %}
-                    <article class="scheme-card border-success" aria-label="{{ s.name }}">
+                    <article class="scheme-card border-success" data-outcome="Likely eligible" aria-label="{{ s.name }}">
                         <div class="scheme-card-header mb-2">
                             <div>
                                 <h3 class="scheme-title">{{ s.name }}</h3>
@@ -317,9 +318,10 @@
                                 <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
                                 {% endif %}
                             </div>
-                            <span class="score-badge" title="Statistical fit and socio-economic priority score">
-                                Match Score: {{ s.score }}%
-                            </span>
+                            <div class="text-end">
+                                <span class="badge bg-light text-dark border">Rules matched: {{ s.rules_matched }}</span>
+                                <span class="badge bg-secondary-subtle text-secondary border" title="a ranking aid, not a probability" data-bs-toggle="tooltip">Relevance: {{ s.relevance }}</span>
+                            </div>
                         </div>
 
                         {% if s.description %}
@@ -374,21 +376,42 @@
                         </div>
                     </article>
                     {% endfor %}
+
+                    <!-- Likely Eligible Pagination -->
+                    {% if likely_pagination.total_pages > 1 %}
+                    <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Likely eligible pagination">
+                        <div>
+                            {% if likely_pagination.has_prev %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.prev_page, page_possible=possible_pagination.page, page_ineligible=not_eligible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">&larr; Previous</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                            {% endif %}
+                        </div>
+                        <span class="small text-muted">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }}</span>
+                        <div>
+                            {% if likely_pagination.has_next %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.next_page, page_possible=possible_pagination.page, page_ineligible=not_eligible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">Next &rarr;</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                            {% endif %}
+                        </div>
+                    </nav>
+                    {% endif %}
                 </section>
                 {% endif %}
 
                 <!-- Case 2: Possible Schemes (Need Review / Unparsed Criteria) -->
                 {% if possible %}
-                <section aria-labelledby="possible-schemes-heading" class="mb-4">
+                <section id="possible-section" aria-labelledby="possible-schemes-heading" class="mb-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h2 id="possible-schemes-heading" class="h4 mb-0 text-primary fw-bold">
-                            🔍 Possible Schemes ({{ possible|length }})
+                            🔍 Possible Schemes ({{ possible_pagination.total_items }})
                         </h2>
-                        <span class="badge bg-primary-subtle text-primary border">Criteria Unstated / Needs Review</span>
+                        <span class="text-muted small">Showing {{ possible_pagination.start_item }}-{{ possible_pagination.end_item }} of {{ possible_pagination.total_items }}</span>
                     </div>
 
                     {% for s in possible %}
-                    <article class="scheme-card" aria-label="{{ s.name }}">
+                    <article class="scheme-card" data-outcome="Possible" aria-label="{{ s.name }}">
                         <div class="scheme-card-header mb-2">
                             <div>
                                 <h3 class="scheme-title">{{ s.name }}</h3>
@@ -401,9 +424,10 @@
                                 <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
                                 {% endif %}
                             </div>
-                            <span class="score-badge" title="Statistical fit and socio-economic priority score">
-                                Match Score: {{ s.score }}%
-                            </span>
+                            <div class="text-end">
+                                <span class="badge bg-light text-dark border">Rules matched: {{ s.rules_matched }}</span>
+                                <span class="badge bg-secondary-subtle text-secondary border" title="a ranking aid, not a probability" data-bs-toggle="tooltip">Relevance: {{ s.relevance }}</span>
+                            </div>
                         </div>
 
                         {% if s.description %}
@@ -464,20 +488,28 @@
                         </div>
                     </article>
                     {% endfor %}
-                </section>
-                {% endif %}
 
-                <!-- Chart Visualization of Ranking Scores if any eligible schemes -->
-                {% if eligible %}
-                <div class="chart-container-card mt-4 mb-4">
-                    <h3 class="h5 text-center mb-3 text-secondary">Scheme Match Confidence Comparison</h3>
-                    <canvas id="scoreChart"
-                            data-labels='{{ eligible[:10]|map(attribute="name")|list|tojson }}'
-                            data-scores='{{ eligible[:10]|map(attribute="score")|list|tojson }}'
-                            aria-label="Bar chart showing match confidence scores across eligible government schemes"
-                            role="img">
-                    </canvas>
-                </div>
+                    <!-- Possible Schemes Pagination -->
+                    {% if possible_pagination.total_pages > 1 %}
+                    <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Possible schemes pagination">
+                        <div>
+                            {% if possible_pagination.has_prev %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.prev_page, page_ineligible=not_eligible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">&larr; Previous</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                            {% endif %}
+                        </div>
+                        <span class="small text-muted">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }}</span>
+                        <div>
+                            {% if possible_pagination.has_next %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.next_page, page_ineligible=not_eligible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">Next &rarr;</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                            {% endif %}
+                        </div>
+                    </nav>
+                    {% endif %}
+                </section>
                 {% endif %}
 
                 <!-- Case 3: Zero Eligible Schemes -->
@@ -495,63 +527,78 @@
                 </section>
                 {% endif %}
 
-                <!-- Collapsible Ineligible Schemes Section -->
+                <!-- Case 4: Not Eligible Schemes Section -->
                 {% if not_eligible %}
-                <section class="mt-4 mb-4" aria-labelledby="ineligible-heading">
-                    <div class="accordion accordion-custom" id="ineligibleAccordion">
-                        <div class="accordion-item">
-                            <h2 class="accordion-header" id="ineligible-heading">
-                                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
-                                        data-bs-target="#collapseIneligible" aria-expanded="false"
-                                        aria-controls="collapseIneligible">
-                                    ❌ Ineligible Schemes ({{ not_eligible|length }}) — Click to view reasons
-                                </button>
-                            </h2>
-                            <div id="collapseIneligible" class="accordion-collapse collapse"
-                                 aria-labelledby="ineligible-heading" data-bs-parent="#ineligibleAccordion">
-                                <div class="accordion-body bg-light p-3">
-                                    {% for n in not_eligible %}
-                                    <div class="scheme-card bg-white p-3 mb-3">
-                                        <div class="d-flex justify-content-between align-items-start mb-2">
-                                            <div>
-                                                <h4 class="h6 fw-bold mb-1 text-secondary">{{ n.name }}</h4>
-                                                <span class="badge bg-secondary small">{{ n.type }}</span>
-                                            </div>
-                                            {% if n.official_url and (n.official_url|safe_url) %}
-                                            <a href="{{ n.official_url|safe_url }}" target="_blank" rel="noopener noreferrer"
-                                               class="btn btn-sm btn-outline-secondary">
-                                                Portal ↗
-                                            </a>
-                                            {% endif %}
-                                        </div>
-
-                                        <p class="text-secondary small mb-2">{{ n.description }}</p>
-
-                                        <div class="reasons-box-danger mb-2">
-                                            <strong class="d-block mb-1">Disqualification Reasons:</strong>
-                                            <ul class="reasons-list">
-                                                {% for r in n.failed_reasons %}
-                                                <li>✗ {{ r }}</li>
-                                                {% endfor %}
-                                            </ul>
-                                        </div>
-
-                                        {% if n.matched_reasons %}
-                                        <div class="small text-muted pt-2 border-top">
-                                            <strong>Satisfied Criteria:</strong>
-                                            <ul class="reasons-list">
-                                                {% for m in n.matched_reasons %}
-                                                <li>✓ {{ m }}</li>
-                                                {% endfor %}
-                                            </ul>
-                                        </div>
-                                        {% endif %}
-                                    </div>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                        </div>
+                <section id="not-eligible-section" class="mt-4 mb-4" aria-labelledby="ineligible-heading">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 id="ineligible-heading" class="h4 mb-0 text-danger fw-bold">
+                            ❌ Ineligible Schemes ({{ not_eligible_pagination.total_items }})
+                        </h2>
+                        <span class="text-muted small">Showing {{ not_eligible_pagination.start_item }}-{{ not_eligible_pagination.end_item }} of {{ not_eligible_pagination.total_items }}</span>
                     </div>
+
+                    {% for n in not_eligible %}
+                    <article class="scheme-card bg-white p-3 mb-3 border-danger-subtle" data-outcome="Not eligible" aria-label="{{ n.name }}">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <h3 class="h6 fw-bold mb-1 text-secondary">{{ n.name }}</h3>
+                                <span class="badge bg-secondary small">{{ n.type }}</span>
+                                <span class="badge bg-danger-subtle text-danger border ms-1">Not eligible</span>
+                            </div>
+                            {% if n.official_url and (n.official_url|safe_url) %}
+                            <a href="{{ n.official_url|safe_url }}" target="_blank" rel="noopener noreferrer"
+                               class="btn btn-sm btn-outline-secondary">
+                                Portal ↗
+                            </a>
+                            {% endif %}
+                        </div>
+
+                        {% if n.description %}
+                        <p class="text-secondary small mb-2">{{ n.description }}</p>
+                        {% endif %}
+
+                        <div class="reasons-box-danger mb-2">
+                            <strong class="d-block mb-1">Disqualification Reasons:</strong>
+                            <ul class="reasons-list">
+                                {% for r in n.failed_reasons %}
+                                <li>✗ {{ r }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+
+                        {% if n.matched_reasons %}
+                        <div class="small text-muted pt-2 border-top">
+                            <strong>Satisfied Criteria:</strong>
+                            <ul class="reasons-list">
+                                {% for m in n.matched_reasons %}
+                                <li>✓ {{ m }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+
+                    <!-- Ineligible Schemes Pagination -->
+                    {% if not_eligible_pagination.total_pages > 1 %}
+                    <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Ineligible schemes pagination">
+                        <div>
+                            {% if not_eligible_pagination.has_prev %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.page, page_ineligible=not_eligible_pagination.prev_page, **query_params) }}" class="btn btn-outline-primary btn-sm">&larr; Previous</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                            {% endif %}
+                        </div>
+                        <span class="small text-muted">Page {{ not_eligible_pagination.page }} of {{ not_eligible_pagination.total_pages }}</span>
+                        <div>
+                            {% if not_eligible_pagination.has_next %}
+                            <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.page, page_ineligible=not_eligible_pagination.next_page, **query_params) }}" class="btn btn-outline-primary btn-sm">Next &rarr;</a>
+                            {% else %}
+                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                            {% endif %}
+                        </div>
+                    </nav>
+                    {% endif %}
                 </section>
                 {% endif %}
 

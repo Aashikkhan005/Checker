@@ -362,6 +362,209 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn(b"Category: <strong>OBC</strong>", response.data)
         self.assertIn(b"Community (TN): <strong>MBC/DNC</strong>", response.data)
 
+    def test_each_section_contains_only_own_schemes_and_heading_count_equals_card_count(self):
+        """Ensure each outcome group has its own section containing only its own schemes.
+
+        The number in each heading must equal the number of cards in that section.
+        """
+        import re
+        from html.parser import HTMLParser
+
+        class SectionInspector(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.sections = []
+                self.current_section = None
+                self.capture_h2 = False
+                self.h2_text = ""
+
+            def handle_starttag(self, tag, attrs):
+                attr_dict = dict(attrs)
+                if tag == "section":
+                    sec_id = attr_dict.get("id")
+                    if sec_id in ("likely-eligible-section", "possible-section", "not-eligible-section"):
+                        self.current_section = {
+                            "id": sec_id,
+                            "heading": "",
+                            "cards": [],
+                        }
+                        self.sections.append(self.current_section)
+                elif tag == "h2" and self.current_section is not None and not self.current_section["heading"]:
+                    self.capture_h2 = True
+                    self.h2_text = ""
+                elif tag == "article" and self.current_section is not None:
+                    cls = attr_dict.get("class", "").split()
+                    if "scheme-card" in cls:
+                        outcome = attr_dict.get("data-outcome", "")
+                        self.current_section["cards"].append(outcome)
+
+            def handle_endtag(self, tag):
+                if tag == "h2" and self.capture_h2:
+                    self.capture_h2 = False
+                    if self.current_section:
+                        self.current_section["heading"] = self.h2_text.strip()
+                elif tag == "section" and self.current_section:
+                    self.current_section = None
+
+            def handle_data(self, data):
+                if self.capture_h2:
+                    self.h2_text += data
+
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "2,50,000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+
+        inspector = SectionInspector()
+        inspector.feed(response.data.decode())
+
+        self.assertGreaterEqual(len(inspector.sections), 2)
+        for sec in inspector.sections:
+            sec_id = sec["id"]
+            heading = sec["heading"]
+            cards = sec["cards"]
+
+            # Extract count in heading, e.g. "(26)" or "(494)"
+            m = re.search(r"\((\d+)\)", heading)
+            self.assertIsNotNone(m, f"Heading '{heading}' must contain a parenthesized count")
+            total_in_heading = int(m.group(1))
+
+            # The cards rendered on the page must equal min(20, total_in_heading)
+            expected_card_count = min(20, total_in_heading)
+            self.assertEqual(
+                len(cards),
+                expected_card_count,
+                f"Section {sec_id} has {len(cards)} cards but expected {expected_card_count} (heading: {heading})",
+            )
+
+            # Ensure every card in the section belongs strictly to that outcome group
+            if sec_id == "likely-eligible-section":
+                for outcome in cards:
+                    self.assertEqual(outcome, "Likely eligible")
+            elif sec_id == "possible-section":
+                for outcome in cards:
+                    self.assertEqual(outcome, "Possible")
+            elif sec_id == "not-eligible-section":
+                for outcome in cards:
+                    self.assertEqual(outcome, "Not eligible")
+
+    def test_relevance_label_and_removal_of_match_score(self):
+        """Ensure Match Score and High Match Fit are removed, and Rules matched + Relevance label appear."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        # Check HTML view
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "2,50,000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        html = response.data.decode()
+        self.assertNotIn("Match Score:", html)
+        self.assertNotIn("High Match Fit", html)
+        self.assertIn("Rules matched:", html)
+        self.assertIn("Relevance:", html)
+        self.assertIn('title="a ranking aid, not a probability"', html)
+
+        # Check API response
+        api_res = self.client.post(
+            "/api/recommend",
+            json={
+                "age": 20,
+                "income": 250000,
+                "category": "SC",
+                "student": True,
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(api_res.status_code, 200)
+        api_data = api_res.get_json()
+        self.assertGreater(len(api_data.get("eligible_schemes", [])), 0)
+        for scheme_item in api_data["eligible_schemes"][:5]:
+            self.assertIn("rules_matched", scheme_item)
+            self.assertIn("relevance", scheme_item)
+            self.assertIn(scheme_item["relevance"], ("Low", "Medium", "High"))
+            self.assertNotIn("score", scheme_item)
+
+    def test_pagination_page_count_page_2_and_out_of_range(self):
+        """Ensure 20 results per page, page 2 slicing, out-of-range clamping, and form preservation."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        # Submit initial search (page 1)
+        res1 = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "2,50,000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(res1.status_code, 200)
+        html1 = res1.data.decode()
+        self.assertIn("Showing 1-20 of", html1)
+
+        # Request page 2 via GET with preserved form params
+        res2 = client.get(
+            "/?page_possible=2&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        )
+        self.assertEqual(res2.status_code, 200)
+        html2 = res2.data.decode()
+        self.assertIn("Showing 21-40 of", html2)
+        # Form values preserved
+        self.assertIn('value="20"', html2)
+        self.assertIn('value="250000"', html2)
+
+        # Request out-of-range high page (e.g. page 9999) - should clamp safely to last page
+        res_high = client.get(
+            "/?page_possible=9999&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        )
+        self.assertEqual(res_high.status_code, 200)
+        self.assertIn("Possible Schemes", res_high.data.decode())
+
+        # Request out-of-range negative page - should clamp safely to page 1
+        res_neg = client.get(
+            "/?page_possible=-5&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        )
+        self.assertEqual(res_neg.status_code, 200)
+        self.assertIn("Showing 1-20 of", res_neg.data.decode())
+
+    def test_favicon_route_and_link(self):
+        """Ensure /favicon.ico returns 200 and link tag is in templates/index.html."""
+        # Route test
+        res = self.client.get("/favicon.ico")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("icon", res.content_type)
+
+        # HTML link test
+        res_page = self.client.get("/")
+        self.assertEqual(res_page.status_code, 200)
+        self.assertIn(b'<link rel="icon" type="image/x-icon" href="/static/favicon.ico">', res_page.data)
+
 
 if __name__ == "__main__":
     unittest.main()

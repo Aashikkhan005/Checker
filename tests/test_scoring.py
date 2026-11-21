@@ -101,3 +101,43 @@ def test_score_results_sorting(sample_user, sample_scheme):
     assert len(scored) == 2
     assert scored[0].score >= scored[1].score
     assert scored[0].score > 0.0
+
+
+def test_compute_relevance_label():
+    """Verify compute_relevance_label categorizes into Low, Medium, High."""
+    from app.services.scoring import compute_relevance_label
+
+    assert compute_relevance_label(75.0, concrete_matches=1) == "High"
+    assert compute_relevance_label(30.0, concrete_matches=3) == "High"
+    assert compute_relevance_label(50.0, concrete_matches=1) == "Medium"
+    assert compute_relevance_label(20.0, concrete_matches=2) == "Medium"
+    assert compute_relevance_label(20.0, concrete_matches=0) == "Low"
+
+
+def test_score_results_tie_breaker_sorting(sample_user, sample_scheme):
+    """Verify rules matched (concrete_matches) ranks schemes, and ML score breaks ties."""
+    from app.services.scoring import SchemeScorer
+
+    scheme2 = Scheme(
+        name="Scheme with lower score",
+        min_age=18,
+        max_income=10_000_000,
+        category=["ALL"],
+        student=False,
+    )
+
+    res1 = EligibilityResult(scheme=sample_scheme, is_eligible=True, concrete_matches=1)
+    res2 = EligibilityResult(scheme=scheme2, is_eligible=True, concrete_matches=3)
+    res3 = EligibilityResult(scheme=sample_scheme, is_eligible=True, concrete_matches=3)
+
+    scorer = SchemeScorer()
+    scored = scorer.score_results(sample_user, [res1, res2, res3])
+
+    # res2 and res3 both have concrete_matches=3, so score breaks the tie (scheme2 score > sample_scheme score)
+    assert scored[0] == res2
+    assert scored[0].concrete_matches == 3
+    assert scored[1] == res3
+    assert scored[1].concrete_matches == 3
+    # res1 has concrete_matches=1 -> 3rd (ranked below concrete_matches=3 regardless of score)
+    assert scored[2] == res1
+    assert scored[2].concrete_matches == 1

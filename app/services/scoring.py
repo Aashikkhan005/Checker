@@ -231,6 +231,9 @@ class SchemeScorer:
     def score_results(self, user: UserProfile, results: Sequence[EligibilityResult]) -> list[EligibilityResult]:
         """Compute match score once for each scheme and sort descending.
 
+        Sorting uses rules matched (concrete matches) primarily, with ML score
+        as a ranking tie-breaker.
+
         Args:
             user: Applicant user profile.
             results: Sequence of eligibility results.
@@ -244,7 +247,27 @@ class SchemeScorer:
             res.score = self.score(user, res.scheme)
             scored_results.append(res)
 
-        return sorted(scored_results, key=lambda r: r.score, reverse=True)
+        return sorted(scored_results, key=lambda r: (r.concrete_matches, r.score), reverse=True)
+
+
+def compute_relevance_label(score: float, concrete_matches: int = 0) -> str:
+    """Compute Low / Medium / High relevance label as a ranking aid.
+
+    A ranking aid, not a probability.
+
+    Args:
+        score: Statistical/heuristic ranking score (0.0 to 100.0).
+        concrete_matches: Number of concrete rules matched.
+
+    Returns:
+        'High', 'Medium', or 'Low'.
+    """
+    if score >= 70.0 or concrete_matches >= 3:
+        return "High"
+    elif score >= 40.0 or concrete_matches >= 2:
+        return "Medium"
+    else:
+        return "Low"
 
 
 # Default singleton scorer instance (loaded once at module import / app startup)

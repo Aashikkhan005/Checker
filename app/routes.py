@@ -10,7 +10,7 @@ import datetime
 import logging
 from typing import Any
 
-from flask import Blueprint, abort, jsonify, render_template, request
+from flask import Blueprint, abort, jsonify, render_template, request, send_from_directory
 from pydantic import ValidationError
 
 from app import csrf, limiter
@@ -38,10 +38,56 @@ from app.services.eligibility import (
 )
 from app.services.parser import parse_user_input
 from app.services.sanitizer import sanitize_url
-from app.services.scoring import default_scorer
+from app.services.scoring import compute_relevance_label, default_scorer
 
 logger = logging.getLogger("scheme_finder.routes")
 main_bp = Blueprint("main", __name__)
+
+
+def paginate_items(items: list[Any], page: int, per_page: int = 20) -> tuple[list[Any], dict[str, Any]]:
+    """Paginate a sequence of items with bounds clamping.
+
+    Args:
+        items: List of items to slice.
+        page: Requested 1-based page number.
+        per_page: Number of items per page (default 20).
+
+    Returns:
+        Tuple of (current_page_items, pagination_metadata_dict).
+    """
+    total = len(items)
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    clamped_page = max(1, min(page, total_pages)) if total > 0 else 1
+    start = (clamped_page - 1) * per_page
+    end = min(start + per_page, total)
+    sliced = items[start:end]
+    pagination_meta = {
+        "page": clamped_page,
+        "total_pages": total_pages,
+        "total_items": total,
+        "start_item": start + 1 if total > 0 else 0,
+        "end_item": end,
+        "has_prev": clamped_page > 1,
+        "has_next": clamped_page < total_pages,
+        "prev_page": clamped_page - 1,
+        "next_page": clamped_page + 1,
+    }
+    return sliced, pagination_meta
+
+
+def empty_pagination() -> dict[str, Any]:
+    """Return default empty pagination structure."""
+    return {
+        "page": 1,
+        "total_pages": 1,
+        "total_items": 0,
+        "start_item": 0,
+        "end_item": 0,
+        "has_prev": False,
+        "has_next": False,
+        "prev_page": 1,
+        "next_page": 1,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -116,13 +162,46 @@ def index() -> str:
         "rural": "no",
     }
 
-    if request.method == "POST":
+    likely_pagination = empty_pagination()
+    possible_pagination = empty_pagination()
+    not_eligible_pagination = empty_pagination()
+    query_params: dict[str, Any] = {}
+
+    def parse_page_param(name: str) -> int:
+        val = request.args.get(name, "1")
+        try:
+            return max(1, int(val))
+        except (ValueError, TypeError):
+            return 1
+
+    page_likely = parse_page_param("page_likely")
+    page_possible = parse_page_param("page_possible")
+    page_ineligible = parse_page_param("page_ineligible")
+
+    is_search_request = request.method == "POST" or any(
+        k in request.args
+        for k in (
+            "age",
+            "income",
+            "category",
+            "community",
+            "gender",
+            "state",
+            "details",
+            "page_likely",
+            "page_possible",
+            "page_ineligible",
+        )
+    )
+
+    if is_search_request:
         has_searched = True
-        form_type = request.form.get("form_type", "structured")
+        data_src = request.form if request.method == "POST" else request.args
+        form_type = data_src.get("form_type", "structured")
 
         if form_type in ("nlp", "prefill"):
             active_tab = "nlp"
-            user_query = request.form.get("details", "").strip()
+            user_query = data_src.get("details", "").strip()
             if len(user_query) > config.MAX_QUERY_LENGTH:
                 logger.warning("Query length %d exceeds max %d", len(user_query), config.MAX_QUERY_LENGTH)
                 abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
@@ -137,6 +216,10 @@ def index() -> str:
                         possible=[],
                         eligible=[],
                         not_eligible=[],
+                        likely_pagination=empty_pagination(),
+                        possible_pagination=empty_pagination(),
+                        not_eligible_pagination=empty_pagination(),
+                        query_params={},
                         user_query=user_query,
                         parsed_profile=None,
                         missing_fields=[],
@@ -177,6 +260,10 @@ def index() -> str:
                     possible=[],
                     eligible=[],
                     not_eligible=[],
+                    likely_pagination=empty_pagination(),
+                    possible_pagination=empty_pagination(),
+                    not_eligible_pagination=empty_pagination(),
+                    query_params={},
                     user_query=user_query,
                     parsed_profile=None,
                     missing_fields=missing,
@@ -190,21 +277,21 @@ def index() -> str:
 
         else:
             active_tab = "structured"
-            age_raw = request.form.get("age", "").strip()
-            income_raw = request.form.get("income", "").strip()
-            cat_raw = request.form.get("category", "").strip().upper()
-            community_raw = request.form.get("community", "").strip()
-            gender_raw = request.form.get("gender", "").strip().upper()
-            state_raw = request.form.get("state", "").strip().title()
+            age_raw = data_src.get("age", "").strip()
+            income_raw = data_src.get("income", "").strip()
+            cat_raw = data_src.get("category", "").strip().upper()
+            community_raw = data_src.get("community", "").strip()
+            gender_raw = data_src.get("gender", "").strip().upper()
+            state_raw = data_src.get("state", "").strip().title()
 
-            student_raw = request.form.get("student", "no").strip().lower()
-            disability_raw = request.form.get("disability", "no").strip().lower()
-            bpl_raw = request.form.get("bpl", "no").strip().lower()
-            minority_raw = request.form.get("minority", "no").strip().lower()
-            widow_raw = request.form.get("widow", "no").strip().lower()
-            senior_citizen_raw = request.form.get("senior_citizen", "no").strip().lower()
-            farmer_raw = request.form.get("farmer", "no").strip().lower()
-            rural_raw = request.form.get("rural", "no").strip().lower()
+            student_raw = data_src.get("student", "no").strip().lower()
+            disability_raw = data_src.get("disability", "no").strip().lower()
+            bpl_raw = data_src.get("bpl", "no").strip().lower()
+            minority_raw = data_src.get("minority", "no").strip().lower()
+            widow_raw = data_src.get("widow", "no").strip().lower()
+            senior_citizen_raw = data_src.get("senior_citizen", "no").strip().lower()
+            farmer_raw = data_src.get("farmer", "no").strip().lower()
+            rural_raw = data_src.get("rural", "no").strip().lower()
 
             if len(cat_raw) > 50 or len(state_raw) > 100 or len(community_raw) > 50:
                 logger.warning("Structured input exceeded maximum length bounds")
@@ -244,6 +331,10 @@ def index() -> str:
                         possible=[],
                         eligible=[],
                         not_eligible=[],
+                        likely_pagination=empty_pagination(),
+                        possible_pagination=empty_pagination(),
+                        not_eligible_pagination=empty_pagination(),
+                        query_params={},
                         user_query=user_query,
                         parsed_profile=None,
                         missing_fields=[],
@@ -307,6 +398,10 @@ def index() -> str:
                 possible=[],
                 eligible=[],
                 not_eligible=[],
+                likely_pagination=empty_pagination(),
+                possible_pagination=empty_pagination(),
+                not_eligible_pagination=empty_pagination(),
+                query_params={},
                 user_query=user_query,
                 parsed_profile=None,
                 missing_fields=missing_fields,
@@ -336,6 +431,27 @@ def index() -> str:
             "rural": user.rural,
         }
 
+        # Build query parameters dictionary to preserve in pagination links
+        query_params = {
+            "form_type": form_type,
+            "age": form_data["age"],
+            "income": form_data["income"],
+            "category": form_data["category"],
+            "community": form_data["community"],
+            "gender": form_data["gender"],
+            "state": form_data["state"],
+            "student": form_data["student"],
+            "disability": form_data["disability"],
+            "bpl": form_data["bpl"],
+            "minority": form_data["minority"],
+            "widow": form_data["widow"],
+            "senior_citizen": form_data["senior_citizen"],
+            "farmer": form_data["farmer"],
+            "rural": form_data["rural"],
+        }
+        if user_query:
+            query_params["details"] = user_query
+
         # Load and evaluate schemes (filters to user's state only + nationwide)
         schemes = load_schemes()
         likely_res, possible_res, not_eligible_res = evaluate_all(user, schemes)
@@ -352,6 +468,7 @@ def index() -> str:
         def to_view_item(r: EligibilityResult) -> dict[str, Any]:
             safe_official = sanitize_url(r.scheme.official_url)
             safe_apply = sanitize_url(r.scheme.apply_url)
+            relevance = compute_relevance_label(r.score, r.concrete_matches)
             return {
                 "id": r.scheme.id,
                 "name": r.scheme.name,
@@ -373,6 +490,8 @@ def index() -> str:
                 "documents_list": r.scheme.documents_list,
                 "application_process": r.scheme.application_process,
                 "application_steps": r.scheme.application_steps,
+                "rules_matched": r.concrete_matches,
+                "relevance": relevance,
                 "score": r.score,
                 "concrete_matches": r.concrete_matches,
                 "matched_reasons": r.matched_reasons,
@@ -381,17 +500,28 @@ def index() -> str:
                 "reasons": r.failed_reasons if not r.is_eligible else r.matched_reasons,
             }
 
-        likely_view = [to_view_item(r) for r in scored_likely]
-        possible_view = [to_view_item(r) for r in scored_possible]
-        eligible_view = likely_view + possible_view
-        not_eligible_view = [to_view_item(r) for r in not_eligible_res]
+        # Strictly isolate each outcome group to its own schemes
+        likely_view = [to_view_item(r) for r in scored_likely if r.status == "Likely eligible"]
+        possible_view = [to_view_item(r) for r in scored_possible if r.status == "Possible"]
+        not_eligible_view = [to_view_item(r) for r in not_eligible_res if r.status == "Not eligible"]
+
+        # Paginate each group to 20 results per page
+        likely_items, likely_pagination = paginate_items(likely_view, page_likely, per_page=20)
+        possible_items, possible_pagination = paginate_items(possible_view, page_possible, per_page=20)
+        not_eligible_items, not_eligible_pagination = paginate_items(not_eligible_view, page_ineligible, per_page=20)
+
+        eligible_view = likely_items + possible_items
 
     return render_template(
         "index.html",
-        likely_eligible=likely_view,
-        possible=possible_view,
-        eligible=eligible_view,
-        not_eligible=not_eligible_view,
+        likely_eligible=likely_items if is_search_request else [],
+        possible=possible_items if is_search_request else [],
+        eligible=eligible_view if is_search_request else [],
+        not_eligible=not_eligible_items if is_search_request else [],
+        likely_pagination=likely_pagination,
+        possible_pagination=possible_pagination,
+        not_eligible_pagination=not_eligible_pagination,
+        query_params=query_params,
         user_query=user_query,
         parsed_profile=parsed_profile,
         missing_fields=missing_fields,
@@ -401,6 +531,20 @@ def index() -> str:
         gate_message=None,
         all_states=ALL_STATES,
         tn_communities=TN_COMMUNITIES,
+    )
+
+
+@main_bp.route("/favicon.ico", methods=["GET"])
+def favicon() -> Any:
+    """Serve static favicon.ico directly.
+
+    Returns:
+        Favicon binary file with image/vnd.microsoft.icon mimetype.
+    """
+    return send_from_directory(
+        config.STATIC_DIR,
+        "favicon.ico",
+        mimetype="image/vnd.microsoft.icon",
     )
 
 
@@ -525,11 +669,13 @@ def api_recommend() -> Any:
     scored_possible = default_scorer.score_results(user, possible_res)
 
     def to_api_result(r: EligibilityResult) -> SchemeResultItem:
+        relevance = compute_relevance_label(r.score, r.concrete_matches)
         return SchemeResultItem(
             id=r.scheme.id,
             name=r.scheme.name,
             type=r.scheme.type,
-            score=r.score,
+            rules_matched=r.concrete_matches,
+            relevance=relevance,
             status=r.status,
             description=r.scheme.description,
             benefits=r.scheme.benefits,
