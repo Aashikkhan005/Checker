@@ -132,6 +132,16 @@ def main():
         seen.add(s["official_url"])
         schemes.append(s)
 
+    import glob
+
+    existing = {x["id"] for x in schemes}
+    for path in sorted(glob.glob("data/curated/*.json")):
+        with open(path, encoding="utf-8") as fh:
+            for item in json.load(fh):
+                if item["id"] not in existing and item.get("official_url"):
+                    schemes.append(item)
+                    existing.add(item["id"])
+
     print(
         f"Rows read: {len(df)} | imported: {len(schemes)} | "
         f"with at least one parsed rule: {sum(s['has_parsed_rule'] for s in schemes)} | "
