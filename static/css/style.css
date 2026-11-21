@@ -339,3 +339,13 @@ footer {
         flex-direction: column;
     }
 }
+
+/* Utility Classes for Strict CSP Compliance (zero inline styles) */
+.cursor-pointer {
+    cursor: pointer;
+}
+
+.field-hint {
+    font-size: 0.72rem;
+}
+

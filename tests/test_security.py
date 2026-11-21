@@ -235,6 +235,36 @@ def test_csp_header_contains_no_external_hosts(client) -> None:
                 assert src == "'self'" or src.startswith("'nonce-"), f"script-src has disallowed source: {src}"
 
 
+def test_rendered_results_page_contains_no_inline_style_attributes(client) -> None:
+    """Verify rendered results page and home page contain no inline ' style=' attributes."""
+    # 1. Check home page
+    res_get = client.get("/")
+    assert res_get.status_code == 200
+    html_get = res_get.data.decode().lower()
+    assert " style=" not in html_get
+    assert "style =" not in html_get
+
+    # 2. Check search results page
+    res_post = client.post(
+        "/",
+        data={
+            "form_type": "structured",
+            "age": "22",
+            "income": "200000",
+            "category": "OBC",
+            "gender": "FEMALE",
+            "state": "Tamil Nadu",
+            "community": "BC",
+            "student": "yes",
+            "education_level": "Undergraduate",
+        },
+    )
+    assert res_post.status_code == 200
+    html_post = res_post.data.decode().lower()
+    assert " style=" not in html_post
+    assert "style =" not in html_post
+
+
 # ---------------------------------------------------------------------------
 # 5. Rate Limiting Tests (30 requests/minute)
 # ---------------------------------------------------------------------------

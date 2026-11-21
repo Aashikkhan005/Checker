@@ -630,6 +630,39 @@ class TestRoutesAndHardening(unittest.TestCase):
         likely_part = parts[0]
         self.assertNotIn("Dr Ambedkar Central Sector Scheme of Interest Subsidy", likely_part)
 
+    def test_rendered_results_page_contains_no_inline_style_attributes(self):
+        """Ensure rendered results page HTML strictly contains zero inline style attributes for strict CSP."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        # 1. Test initial GET / page
+        res_get = client.get("/")
+        self.assertEqual(res_get.status_code, 200)
+        html_get = res_get.data.decode().lower()
+        self.assertNotIn(" style=", html_get)
+        self.assertNotIn("style =", html_get)
+
+        # 2. Test search results POST / page
+        res_post = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "22",
+                "income": "200000",
+                "category": "OBC",
+                "gender": "FEMALE",
+                "state": "Tamil Nadu",
+                "community": "BC",
+                "student": "yes",
+                "education_level": "Undergraduate",
+            },
+        )
+        self.assertEqual(res_post.status_code, 200)
+        html_post = res_post.data.decode().lower()
+        self.assertIn("likely eligible schemes", html_post)
+        self.assertNotIn(" style=", html_post)
+        self.assertNotIn("style =", html_post)
+
 
 if __name__ == "__main__":
     unittest.main()

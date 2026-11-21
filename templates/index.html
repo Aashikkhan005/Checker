@@ -36,7 +36,7 @@
                 <!-- Optional Free-Text Pre-Fill Helper -->
                 <div class="card border-0 bg-light mb-4 p-3 rounded shadow-sm">
                     <details {{ 'open' if active_tab == 'nlp' else '' }}>
-                        <summary class="fw-semibold text-primary" style="cursor: pointer;">
+                        <summary class="fw-semibold text-primary cursor-pointer">
                             💬 Have a description? Click here to pre-fill the form from plain text
                         </summary>
                         <form method="POST" action="{{ url_for('main.index') }}" class="scheme-search-form mt-3" novalidate>
@@ -171,7 +171,7 @@
                                 <div class="col-sm-6 col-md-3 {% if form_data.student != 'yes' %}d-none{% endif %}" id="education-level-group">
                                     <label for="struct-education-level" class="form-label small fw-semibold">
                                         Current or highest education level
-                                        <span class="text-muted fw-normal d-block" style="font-size: 0.72rem;">(Recommended)</span>
+                                        <span class="text-muted fw-normal d-block field-hint">(Recommended)</span>
                                     </label>
                                     <select id="struct-education-level" name="education_level" class="form-select form-select-sm">
                                         <option value="" {{ 'selected' if not form_data.education_level else '' }}>Select education level</option>
@@ -203,7 +203,7 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-minority" class="form-label small fw-semibold">
                                         Minority Community?
-                                        <span class="text-muted fw-normal d-block" style="font-size: 0.72rem;">(BCM students may select Yes if Muslim)</span>
+                                        <span class="text-muted fw-normal d-block field-hint">(BCM students may select Yes if Muslim)</span>
                                     </label>
                                     <select id="struct-minority" name="minority" class="form-select form-select-sm">
                                         <option value="no" {{ 'selected' if form_data.minority != 'yes' else '' }}>No</option>
