@@ -92,12 +92,12 @@
                                     <div class="form-text small">Household income in INR</div>
                                 </div>
 
-                                <!-- Category (Required) -->
-                                <div class="col-sm-6 col-md-4">
+                                <!-- Category (Required for non-Tamil Nadu states) -->
+                                <div class="col-sm-6 col-md-4 {% if form_data.state and form_data.state|lower == 'tamil nadu' %}d-none{% endif %}" id="category-group">
                                     <label for="struct-category" class="form-label fw-semibold">
                                         Category <span class="text-danger">*</span>
                                     </label>
-                                    <select id="struct-category" name="category" class="form-select" required>
+                                    <select id="struct-category" name="category" class="form-select" {% if not form_data.state or form_data.state|lower != 'tamil nadu' %}required{% endif %}>
                                         <option value="" disabled {{ 'selected' if not form_data.category else '' }}>Select Category *</option>
                                         <option value="GENERAL" {{ 'selected' if form_data.category|upper == 'GENERAL' else '' }}>General</option>
                                         <option value="OBC" {{ 'selected' if form_data.category|upper == 'OBC' else '' }}>OBC (Other Backward Class)</option>
@@ -144,7 +144,7 @@
                                         <option value="{{ comm }}" {{ 'selected' if form_data.community == comm else '' }}>{{ comm }}</option>
                                         {% endfor %}
                                     </select>
-                                    <div class="form-text small">Tamil Nadu state reservation community category</div>
+                                    <div class="form-text small">Your community as on your community certificate.</div>
                                 </div>
                             </div>
 
@@ -153,7 +153,7 @@
                             <!-- Yes / No Questions (Default "No") -->
                             <div class="mb-3">
                                 <h3 class="h6 fw-bold text-dark mb-1">Additional Demographic Questions (Yes / No)</h3>
-                                <p class="text-muted small mb-3">All default to "No". An answered "No" guarantees schemes requiring that qualification will be classified as Not Eligible.</p>
+                                <p class="text-muted small mb-3">All default to "No". Answering 'No' lets us exclude schemes that clearly require that group. Always read the full conditions.</p>
                             </div>
 
                             <div class="row g-3">
@@ -168,7 +168,7 @@
 
                                 <!-- Disability -->
                                 <div class="col-sm-6 col-md-3">
-                                    <label for="struct-disability" class="form-label small fw-semibold">Benchmark Disability?</label>
+                                    <label for="struct-disability" class="form-label small fw-semibold">Person with disability (40% or more)?</label>
                                     <select id="struct-disability" name="disability" class="form-select form-select-sm">
                                         <option value="no" {{ 'selected' if form_data.disability != 'yes' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.disability == 'yes' else '' }}>Yes</option>

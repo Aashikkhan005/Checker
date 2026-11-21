@@ -302,6 +302,66 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"Bad Request", response.data)
 
+    def test_form_submission_contradictory_combination_rejected(self):
+        """Ensure web form rejects contradictory demographic combinations (e.g. EWS with BC)."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "22",
+                "income": "200000",
+                "state": "Tamil Nadu",
+                "community": "BC",
+                "category": "EWS",
+                "gender": "FEMALE",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Contradictory selection: EWS category cannot be combined", response.data)
+
+    def test_api_recommend_contradictory_combination_rejected(self):
+        """Ensure POST /api/recommend returns 400 on contradictory demographic combinations."""
+        response = self.client.post(
+            "/api/recommend",
+            json={
+                "age": 22,
+                "income": 200000,
+                "state": "Tamil Nadu",
+                "community": "BC",
+                "category": "EWS",
+                "gender": "FEMALE",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        data = response.get_json()
+        self.assertEqual(data.get("error"), "Contradictory Selection")
+        self.assertIn("EWS category cannot be combined", data.get("message", ""))
+
+    def test_form_submission_tamil_nadu_derives_category_from_community(self):
+        """Ensure web form derives central category when state is Tamil Nadu without Category input."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        response = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "22",
+                "income": "200000",
+                "state": "Tamil Nadu",
+                "community": "MBC/DNC",
+                "category": "",
+                "gender": "FEMALE",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        # Should evaluate with category OBC
+        self.assertIn(b"Category: <strong>OBC</strong>", response.data)
+        self.assertIn(b"Community (TN): <strong>MBC/DNC</strong>", response.data)
+
 
 if __name__ == "__main__":
     unittest.main()

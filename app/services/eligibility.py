@@ -20,7 +20,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.config import config
-from app.models import EligibilityResult, Scheme, UserProfile, normalize_tn_community
+from app.models import (
+    TN_COMMUNITY_TO_CENTRAL,
+    EligibilityResult,
+    Scheme,
+    UserProfile,
+    normalize_tn_community,
+)
 from app.schemas import SchemeSchema
 
 logger = logging.getLogger(__name__)
@@ -793,10 +799,54 @@ class TamilNaduCommunityRule(EligibilityRule):
         )
 
 
+def validate_community_category(
+    community: str | None, category: str | None, state: str | None = None
+) -> tuple[bool, str | None]:
+    """Validate that community and category are not contradictory.
+
+    Returns:
+        tuple[bool, str | None]: (is_valid, error_message)
+    """
+    if not community or not category:
+        return True, None
+
+    norm_comm = normalize_tn_community(community)
+    cat_upper = category.strip().upper()
+
+    if not norm_comm or not cat_upper:
+        return True, None
+
+    derived = TN_COMMUNITY_TO_CENTRAL.get(norm_comm.upper())
+    if not derived:
+        return True, None
+
+    # EWS cannot be combined with reserved communities (BC, BCM, MBC/DNC, SC, SC(A), ST)
+    if cat_upper == "EWS" and norm_comm in ("BC", "BCM", "MBC/DNC", "SC", "SC(A) Arunthathiyar", "ST"):
+        return (
+            False,
+            f"Contradictory selection: EWS category cannot be combined with reserved community '{norm_comm}'.",
+        )
+
+    # Direct category mismatch (except OC which can be General or EWS)
+    if norm_comm == "OC":
+        if cat_upper not in ("GENERAL", "EWS"):
+            return (
+                False,
+                f"Contradictory selection: OC community belongs to General category, but '{category}' was selected.",
+            )
+    elif cat_upper != derived:
+        return (
+            False,
+            f"Contradictory selection: Community '{norm_comm}' maps to central category '{derived}', but '{category}' was selected.",
+        )
+
+    return True, None
+
+
 def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
     """Verify applicant profile has all required fields filled: age, income, category, gender, state.
 
-    If state is Tamil Nadu, Community (Tamil Nadu) is also required.
+    If state is Tamil Nadu, Community (Tamil Nadu) is required and Category is derived.
 
     Returns:
         tuple[bool, list[str]]: (is_complete, missing_fields)
@@ -809,8 +859,10 @@ def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
     if user.income is None or user.income < 0:
         missing.append("annual income")
 
+    is_tn = bool(user.state and user.state.strip().title() == "Tamil Nadu")
+
     valid_cats = ("GENERAL", "OBC", "SC", "ST", "EWS")
-    if not user.category or user.category.strip().upper() not in valid_cats:
+    if (not user.category or user.category.strip().upper() not in valid_cats) and not is_tn:
         missing.append("category")
 
     valid_genders = ("FEMALE", "MALE", "OTHER")
@@ -820,7 +872,7 @@ def check_required_fields(user: UserProfile) -> tuple[bool, list[str]]:
     if not user.state or not user.state.strip() or user.state.strip().upper() in ("", "ALL", "ANY"):
         missing.append("state")
 
-    if user.state and user.state.strip().title() == "Tamil Nadu" and (not user.community or not user.community.strip()):
+    if is_tn and (not user.community or not user.community.strip()):
         missing.append("Community (Tamil Nadu)")
 
     return len(missing) == 0, missing

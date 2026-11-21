@@ -129,7 +129,9 @@ class UserProfile:
             self.community = normalize_tn_community(self.community)
             if self.community:
                 central = TN_COMMUNITY_TO_CENTRAL.get(self.community.upper())
-                if central:
+                # For Tamil Nadu, always derive category from community.
+                # For other states, derive only if category is not provided.
+                if central and (not self.category or (self.state and self.state.strip().title() == "Tamil Nadu")):
                     self.category = central
 
 

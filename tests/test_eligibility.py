@@ -633,11 +633,17 @@ def test_required_fields_gate_all_five_fields_required():
     assert is_complete is False
     assert "annual income" in missing
 
-    # Missing category
-    user_no_cat = UserProfile(age=22, income=200_000, gender="FEMALE", state="Tamil Nadu")
+    # Missing category (for non-TN state)
+    user_no_cat = UserProfile(age=22, income=200_000, gender="FEMALE", state="Maharashtra")
     is_complete, missing = check_required_fields(user_no_cat)
     assert is_complete is False
     assert "category" in missing
+
+    # Missing community (for Tamil Nadu)
+    user_tn_no_comm = UserProfile(age=22, income=200_000, gender="FEMALE", state="Tamil Nadu")
+    is_complete, missing = check_required_fields(user_tn_no_comm)
+    assert is_complete is False
+    assert "Community (Tamil Nadu)" in missing
 
     # Missing gender
     user_no_gender = UserProfile(age=22, income=200_000, category="OBC", state="Tamil Nadu")
@@ -985,3 +991,74 @@ def test_tn_community_required_gate_when_state_is_tamil_nadu():
     ok, missing = check_required_fields(user_kerala)
     assert ok is True
     assert missing == []
+
+
+def test_tn_community_derivation_to_central_category():
+    """Verify that when state is Tamil Nadu, central category is derived from Community."""
+    mappings = [
+        ("OC", "GENERAL"),
+        ("BC", "OBC"),
+        ("BCM", "OBC"),
+        ("MBC/DNC", "OBC"),
+        ("SC", "SC"),
+        ("SC(A) Arunthathiyar", "SC"),
+        ("ST", "ST"),
+    ]
+    for comm, expected_cat in mappings:
+        u = UserProfile(
+            age=22,
+            income=200_000,
+            gender="FEMALE",
+            state="Tamil Nadu",
+            community=comm,
+        )
+        assert u.category == expected_cat, f"Community '{comm}' should derive category '{expected_cat}'"
+
+
+def test_reject_contradictory_community_category_combinations():
+    """Verify server-side validation rejects contradictory combinations with clear messages."""
+    from app.services.eligibility import validate_community_category
+
+    # Contradictory: EWS with reserved communities
+    for res_comm in ["BC", "BCM", "MBC/DNC", "SC", "SC(A) Arunthathiyar", "ST"]:
+        valid, err = validate_community_category(res_comm, "EWS", "Tamil Nadu")
+        assert valid is False
+        assert err is not None
+        assert "EWS category cannot be combined with reserved community" in err
+
+    # Contradictory: Mismatched communities
+    valid, err = validate_community_category("OC", "OBC", "Tamil Nadu")
+    assert valid is False
+    assert err is not None
+    assert "OC community belongs to General category" in err
+
+    valid, err = validate_community_category("BC", "SC", "Tamil Nadu")
+    assert valid is False
+    assert err is not None
+    assert "Community 'BC' maps to central category 'OBC'" in err
+
+    # Valid combinations
+    valid, err = validate_community_category("BC", "OBC", "Tamil Nadu")
+    assert valid is True
+    assert err is None
+
+    valid, err = validate_community_category("OC", "GENERAL", "Tamil Nadu")
+    assert valid is True
+    assert err is None
+
+    valid, err = validate_community_category("OC", "EWS", "Tamil Nadu")
+    assert valid is True
+    assert err is None
+
+
+def test_non_tn_states_keep_category():
+    """Verify other states retain their selected Category without forced derivation."""
+    user = UserProfile(
+        age=25,
+        income=400_000,
+        category="EWS",
+        gender="MALE",
+        state="Maharashtra",
+    )
+    assert user.category == "EWS"
+    assert user.state == "Maharashtra"

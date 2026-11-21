@@ -163,25 +163,41 @@ function initScoreChart() {
 
 /**
  * Handle conditional display and required validation for Tamil Nadu community dropdown
+ * and Category dropdown. When Tamil Nadu is selected, Category is hidden and derived from Community.
  */
 function initTamilNaduCommunityToggle() {
     const stateSelect = document.getElementById("struct-state");
     const tnGroup = document.getElementById("tn-community-group");
     const commSelect = document.getElementById("struct-community");
+    const catGroup = document.getElementById("category-group");
+    const catSelect = document.getElementById("struct-category");
 
     if (!stateSelect || !tnGroup || !commSelect) return;
 
-    function updateVisibility() {
+    function updateVisibility(isUserChange = false) {
         const selected = (stateSelect.value || "").trim().toLowerCase();
         if (selected === "tamil nadu") {
             tnGroup.classList.remove("d-none");
             commSelect.required = true;
+            if (catGroup && catSelect) {
+                catGroup.classList.add("d-none");
+                catSelect.required = false;
+                if (isUserChange) catSelect.value = "";
+            }
         } else {
             tnGroup.classList.add("d-none");
             commSelect.required = false;
+            if (isUserChange) commSelect.value = "";
+            if (catGroup && catSelect) {
+                catGroup.classList.remove("d-none");
+                catSelect.required = true;
+            }
         }
     }
 
-    stateSelect.addEventListener("change", updateVisibility);
+    stateSelect.addEventListener("change", function () {
+        updateVisibility(true);
+    });
+    updateVisibility(false);
 }
 

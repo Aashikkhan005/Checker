@@ -15,7 +15,13 @@ from pydantic import ValidationError
 
 from app import csrf, limiter
 from app.config import config
-from app.models import TN_COMMUNITIES, EligibilityResult, UserProfile
+from app.models import (
+    TN_COMMUNITIES,
+    TN_COMMUNITY_TO_CENTRAL,
+    EligibilityResult,
+    UserProfile,
+    normalize_tn_community,
+)
 from app.schemas import (
     IneligibleSchemeItem,
     RecommendationRequest,
@@ -28,6 +34,7 @@ from app.services.eligibility import (
     evaluate_all,
     has_minimum_profile,
     load_schemes,
+    validate_community_category,
 )
 from app.services.parser import parse_user_input
 from app.services.sanitizer import sanitize_url
@@ -121,6 +128,25 @@ def index() -> str:
                 abort(400, description=f"Query length exceeds maximum limit of {config.MAX_QUERY_LENGTH} characters.")
 
             user, _ = parse_user_input(user_query)
+            if user.community and user.category:
+                is_valid, err_msg = validate_community_category(user.community, user.category, user.state)
+                if not is_valid:
+                    return render_template(
+                        "index.html",
+                        likely_eligible=[],
+                        possible=[],
+                        eligible=[],
+                        not_eligible=[],
+                        user_query=user_query,
+                        parsed_profile=None,
+                        missing_fields=[],
+                        has_searched=has_searched,
+                        active_tab="nlp",
+                        form_data=form_data,
+                        gate_message=err_msg,
+                        all_states=ALL_STATES,
+                        tn_communities=TN_COMMUNITIES,
+                    )
             if user.age is not None:
                 form_data["age"] = str(user.age)
             if user.income is not None:
@@ -205,9 +231,42 @@ def index() -> str:
             clean_income = income_raw.replace(",", "")
             income = int(clean_income) if (clean_income.isdigit() and 0 <= int(clean_income) <= 100_000_000) else None
             community = community_raw if community_raw else None
-            category = cat_raw if cat_raw and cat_raw not in ("ANY", "ALL", "") else None
-            gender = gender_raw if gender_raw and gender_raw not in ("ALL", "") else None
             state = state_raw if state_raw and state_raw not in ("All", "") else None
+            is_tn = bool(state and state.strip().title() == "Tamil Nadu")
+
+            # Validate contradictory selection between community and category
+            if community and cat_raw:
+                is_valid, err_msg = validate_community_category(community, cat_raw, state)
+                if not is_valid:
+                    return render_template(
+                        "index.html",
+                        likely_eligible=[],
+                        possible=[],
+                        eligible=[],
+                        not_eligible=[],
+                        user_query=user_query,
+                        parsed_profile=None,
+                        missing_fields=[],
+                        has_searched=has_searched,
+                        active_tab="structured",
+                        form_data=form_data,
+                        gate_message=err_msg,
+                        all_states=ALL_STATES,
+                        tn_communities=TN_COMMUNITIES,
+                    )
+
+            if is_tn:
+                # When state is Tamil Nadu, derive central category from Community
+                if community:
+                    norm_c = normalize_tn_community(community)
+                    derived = TN_COMMUNITY_TO_CENTRAL.get(norm_c.upper()) if norm_c else None
+                    category = derived
+                    form_data["category"] = derived or ""
+                else:
+                    category = None
+            else:
+                category = cat_raw if cat_raw and cat_raw not in ("ANY", "ALL", "") else None
+            gender = gender_raw if gender_raw and gender_raw not in ("ALL", "") else None
 
             student = student_raw in ("yes", "true", "1")
             disability = disability_raw in ("yes", "true", "1")
@@ -400,12 +459,29 @@ def api_recommend() -> Any:
     missing_fields: list[str] = []
     if req.query:
         user, missing_fields = parse_user_input(req.query)
+        if user.community and user.category:
+            is_valid, err_msg = validate_community_category(user.community, user.category, user.state)
+            if not is_valid:
+                return jsonify({"error": "Contradictory Selection", "message": err_msg}), 400
     else:
+        # Validate contradictory community and category combination
+        if req.community and req.category:
+            is_valid, err_msg = validate_community_category(req.community, req.category, req.state)
+            if not is_valid:
+                return jsonify({"error": "Contradictory Selection", "message": err_msg}), 400
+
+        is_tn = bool(req.state and req.state.strip().title() == "Tamil Nadu")
+        cat = req.category
+        if is_tn and req.community:
+            norm_c = normalize_tn_community(req.community)
+            if norm_c and norm_c.upper() in TN_COMMUNITY_TO_CENTRAL:
+                cat = TN_COMMUNITY_TO_CENTRAL[norm_c.upper()]
+
         user = UserProfile(
             age=req.age,
             income=req.income,
             student=req.student,
-            category=req.category,
+            category=cat,
             community=req.community,
             gender=req.gender,
             state=req.state,
