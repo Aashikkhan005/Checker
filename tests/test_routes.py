@@ -783,6 +783,100 @@ class TestRoutesAndHardening(unittest.TestCase):
             data_with_ineligible["not_eligible_count"],
         )
 
+    def test_hero_text_and_no_ai_or_verified_wording(self):
+        """Ensure hero text matches new copy and user-facing text contains no AI or verified wording."""
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        self.assertIn(
+            "Check which Indian government schemes you may qualify for, using data from myscheme.gov.in.",
+            html,
+        )
+        self.assertNotIn("based on official statutory guidelines", html)
+        self.assertNotIn("AI Government Scheme Finder", html)
+
+    def test_scheme_card_links_and_badges_in_results(self):
+        """Ensure scheme cards render MyScheme official portal link, apply link with badges, and footer note."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+
+        # Official portal label
+        self.assertIn("View on MyScheme (official portal)", html)
+        # Apply link label
+        self.assertIn("Apply / department link", html)
+        # Card footer note
+        self.assertIn("Apply only through official government websites.", html)
+        # Badges present in search results
+        self.assertIn("Government site", html)
+        self.assertIn("PDF form", html)
+        self.assertIn("External site - check before entering personal details", html)
+
+    def test_apply_badge_classification_rules(self):
+        """Ensure Government site, PDF form, and External site badges are determined correctly."""
+        from flask import render_template_string
+
+        template_snippet = """
+        {% set s = scheme %}
+        {% if s.apply_url and (s.apply_url|safe_url) %}
+        {% set safe_apply = s.apply_url|safe_url %}
+        {% set apply_l = safe_apply|lower %}
+        {% if '.pdf' in apply_l %}
+            {% set badge_text = 'PDF form' %}
+        {% elif '.gov.in' in apply_l or '.nic.in' in apply_l or '.gov' in apply_l %}
+            {% set badge_text = 'Government site' %}
+        {% else %}
+            {% set badge_text = 'External site - check before entering personal details' %}
+        {% endif %}
+        <span class="badge">{{ badge_text }}</span>
+        <a href="{{ safe_apply }}">Apply / department link</a>
+        {% endif %}
+        """
+
+        with self.app.test_request_context("/"):
+            # 1. Government portal (.gov.in)
+            h_gov = render_template_string(template_snippet, scheme={"apply_url": "https://scholarships.gov.in/portal"})
+            self.assertIn("Government site", h_gov)
+            self.assertIn("Apply / department link", h_gov)
+
+            # 2. Government portal (.nic.in)
+            h_nic = render_template_string(template_snippet, scheme={"apply_url": "https://rural.nic.in/page"})
+            self.assertIn("Government site", h_nic)
+
+            # 3. Government portal (.gov)
+            h_dotgov = render_template_string(template_snippet, scheme={"apply_url": "https://service.gov/apply"})
+            self.assertIn("Government site", h_dotgov)
+
+            # 4. PDF form
+            h_pdf = render_template_string(template_snippet, scheme={"apply_url": "https://example.com/form.pdf"})
+            self.assertIn("PDF form", h_pdf)
+
+            # 5. External site
+            h_ext = render_template_string(template_snippet, scheme={"apply_url": "https://tally.so/r/apply123"})
+            self.assertIn("External site - check before entering personal details", h_ext)
+
+            # 6. Invalid URL (javascript:)
+            h_inv = render_template_string(template_snippet, scheme={"apply_url": "javascript:alert(1)"})
+            self.assertNotIn("Apply / department link", h_inv)
+            self.assertNotIn("badge", h_inv)
+
+            # 7. None / missing apply_url
+            h_none = render_template_string(template_snippet, scheme={"apply_url": None})
+            self.assertNotIn("Apply / department link", h_none)
+
 
 if __name__ == "__main__":
     unittest.main()

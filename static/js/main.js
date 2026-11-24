@@ -1,5 +1,5 @@
 /**
- * AI Government Scheme Finder - Client-Side Controller
+ * Government Scheme Finder - Client-Side Controller
  * Handles loading states, accessible tab switching, and Chart.js initialization.
  */
 

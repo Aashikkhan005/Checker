@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AI Government Scheme Finder - Stylesheet
+   Government Scheme Finder - Stylesheet
    Design Philosophy: Clean, Accessible, Mobile-First, High-Contrast
    ========================================================================== */
 
@@ -352,5 +352,29 @@ footer {
 
 .field-hint {
     font-size: 0.72rem;
+}
+
+/* Scheme Card Footer Badges and Note */
+.scheme-footer-note {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.badge-gov {
+    background-color: #d1e7dd;
+    color: #0f5132;
+    border: 1px solid #badbcc;
+}
+
+.badge-pdf {
+    background-color: #fff3cd;
+    color: #664d03;
+    border: 1px solid #ffecb5;
+}
+
+.badge-external {
+    background-color: #f8d7da;
+    color: #842029;
+    border: 1px solid #f5c2c7;
 }
 
