@@ -80,7 +80,8 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Likely Eligible", response.data)
         self.assertIn(b"Possible Schemes", response.data)
-        self.assertIn(b"Ineligible Schemes", response.data)
+        self.assertIn(b"schemes were excluded because a stated condition does not match", response.data)
+        self.assertNotIn(b"Ineligible Schemes", response.data)
 
     def test_web_form_structured_submission(self):
         """Ensure POST / with structured form fields evaluates and renders properly with new outcome tiers."""
@@ -102,7 +103,8 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Likely Eligible", response.data)
         self.assertIn(b"Possible Schemes", response.data)
-        self.assertIn(b"Ineligible Schemes", response.data)
+        self.assertIn(b"schemes were excluded because a stated condition does not match", response.data)
+        self.assertNotIn(b"Ineligible Schemes", response.data)
 
     def test_web_form_structured_with_missing_fields(self):
         """Ensure POST / with blank structured inputs blocks search and identifies missing fields."""
@@ -431,6 +433,12 @@ class TestRoutesAndHardening(unittest.TestCase):
         inspector.feed(response.data.decode())
 
         self.assertGreaterEqual(len(inspector.sections), 2)
+        section_ids = [sec["id"] for sec in inspector.sections]
+        self.assertIn("likely-eligible-section", section_ids)
+        self.assertIn("possible-section", section_ids)
+        self.assertNotIn("not-eligible-section", section_ids)
+        self.assertNotIn('data-outcome="Not eligible"', response.data.decode())
+
         for sec in inspector.sections:
             sec_id = sec["id"]
             heading = sec["heading"]
@@ -456,9 +464,6 @@ class TestRoutesAndHardening(unittest.TestCase):
             elif sec_id == "possible-section":
                 for outcome in cards:
                     self.assertEqual(outcome, "Possible")
-            elif sec_id == "not-eligible-section":
-                for outcome in cards:
-                    self.assertEqual(outcome, "Not eligible")
 
     def test_relevance_label_and_removal_of_match_score(self):
         """Ensure Match Score and High Match Fit are removed, and Rules matched + Relevance label appear."""
@@ -662,6 +667,121 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn("likely eligible schemes", html_post)
         self.assertNotIn(" style=", html_post)
         self.assertNotIn("style =", html_post)
+
+    def test_no_not_eligible_cards_rendered_in_html(self):
+        """Ensure Not eligible schemes are completely excluded from HTML cards and only shown in summary line."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        # Verify 0 not-eligible cards rendered
+        self.assertNotIn('data-outcome="Not eligible"', html)
+        self.assertNotIn('id="not-eligible-section"', html)
+        # Verify summary line is present
+        self.assertIn("schemes were excluded because a stated condition does not match", html)
+
+    def test_possible_schemes_collapsed_by_default(self):
+        """Ensure Possible section is collapsed by default behind the toggle button when likely > 0."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        self.assertIn('id="toggle-possible-btn"', html)
+        self.assertIn("more schemes that may apply (check the conditions)", html)
+        self.assertIn("possible-collapsed", html)
+
+    def test_possible_schemes_auto_expand_when_likely_is_zero(self):
+        """Ensure Possible section auto-expands and displays clear message when likely eligible count is 0."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "age": "35",
+                "income": "10000000",
+                "category": "General",
+                "gender": "MALE",
+                "state": "Ladakh",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode()
+        self.assertIn("No schemes clearly match your profile. These may apply - please read the conditions.", html)
+        # Should NOT be collapsed
+        self.assertNotIn("possible-collapsed", html)
+        self.assertNotIn('id="toggle-possible-btn"', html)
+
+    def test_api_recommend_ineligible_flag_and_response_fields(self):
+        """Ensure /api/recommend returns likely_eligible_schemes, possible_schemes, 3 group counts, and conditional ineligible list."""
+        # 1. include_ineligible default (False)
+        payload_default = {
+            "age": 20,
+            "income": 250000,
+            "category": "SC",
+            "gender": "FEMALE",
+            "state": "Maharashtra",
+        }
+        res_default = self.client.post("/api/recommend", json=payload_default)
+        self.assertEqual(res_default.status_code, 200)
+        data_default = res_default.get_json()
+        self.assertEqual(data_default["status"], "success")
+        self.assertIn("likely_eligible_schemes", data_default)
+        self.assertIn("possible_schemes", data_default)
+        self.assertIsInstance(data_default["likely_eligible_schemes"], list)
+        self.assertIsInstance(data_default["possible_schemes"], list)
+        self.assertGreater(len(data_default["likely_eligible_schemes"]), 0)
+        self.assertGreater(len(data_default["possible_schemes"]), 0)
+
+        # Three group counts
+        self.assertIn("likely_eligible_count", data_default)
+        self.assertIn("possible_count", data_default)
+        self.assertIn("not_eligible_count", data_default)
+        self.assertGreater(data_default["likely_eligible_count"], 0)
+        self.assertGreater(data_default["possible_count"], 0)
+        self.assertGreater(data_default["not_eligible_count"], 0)
+
+        # Ineligible schemes list should be empty by default
+        self.assertEqual(data_default["ineligible_schemes"], [])
+
+        # 2. include_ineligible = True
+        payload_with_ineligible = {
+            **payload_default,
+            "include_ineligible": True,
+        }
+        res_with_ineligible = self.client.post("/api/recommend", json=payload_with_ineligible)
+        self.assertEqual(res_with_ineligible.status_code, 200)
+        data_with_ineligible = res_with_ineligible.get_json()
+        self.assertGreater(len(data_with_ineligible["ineligible_schemes"]), 0)
+        self.assertEqual(
+            len(data_with_ineligible["ineligible_schemes"]),
+            data_with_ineligible["not_eligible_count"],
+        )
 
 
 if __name__ == "__main__":

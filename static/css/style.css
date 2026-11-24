@@ -340,6 +340,11 @@ footer {
     }
 }
 
+/* Collapsible Possible Schemes */
+.possible-collapsed {
+    display: none;
+}
+
 /* Utility Classes for Strict CSP Compliance (zero inline styles) */
 .cursor-pointer {
     cursor: pointer;

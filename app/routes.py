@@ -140,7 +140,6 @@ def index() -> str:
     eligible_view: list[dict[str, Any]] = []
     likely_view: list[dict[str, Any]] = []
     possible_view: list[dict[str, Any]] = []
-    not_eligible_view: list[dict[str, Any]] = []
     user_query: str = ""
     parsed_profile: dict[str, Any] | None = None
     missing_fields: list[str] = []
@@ -168,7 +167,6 @@ def index() -> str:
 
     likely_pagination = empty_pagination()
     possible_pagination = empty_pagination()
-    not_eligible_pagination = empty_pagination()
     query_params: dict[str, Any] = {}
 
     def parse_page_param(name: str) -> int:
@@ -180,7 +178,6 @@ def index() -> str:
 
     page_likely = parse_page_param("page_likely")
     page_possible = parse_page_param("page_possible")
-    page_ineligible = parse_page_param("page_ineligible")
 
     is_search_request = request.method == "POST" or any(
         k in request.args
@@ -568,13 +565,12 @@ def index() -> str:
         # Strictly isolate each outcome group to its own schemes
         likely_view = [to_view_item(r) for r in scored_likely if r.status == "Likely eligible"]
         possible_view = [to_view_item(r) for r in scored_possible if r.status == "Possible"]
-        not_eligible_view = [to_view_item(r) for r in not_eligible_res if r.status == "Not eligible"]
 
         # Paginate each group to 20 results per page
         likely_items, likely_pagination = paginate_items(likely_view, page_likely, per_page=20)
         possible_items, possible_pagination = paginate_items(possible_view, page_possible, per_page=20)
-        not_eligible_items, not_eligible_pagination = paginate_items(not_eligible_view, page_ineligible, per_page=20)
 
+        total_ineligible = len(not_eligible_res)
         eligible_view = likely_items + possible_items
 
     return render_template(
@@ -582,10 +578,10 @@ def index() -> str:
         likely_eligible=likely_items if is_search_request else [],
         possible=possible_items if is_search_request else [],
         eligible=eligible_view if is_search_request else [],
-        not_eligible=not_eligible_items if is_search_request else [],
+        not_eligible=[],
+        total_ineligible=total_ineligible if is_search_request else 0,
         likely_pagination=likely_pagination,
         possible_pagination=possible_pagination,
-        not_eligible_pagination=not_eligible_pagination,
         query_params=query_params,
         user_query=user_query,
         parsed_profile=parsed_profile,
@@ -771,17 +767,22 @@ def api_recommend() -> Any:
     possible_items = [to_api_result(r) for r in scored_possible]
     eligible_items = likely_items + possible_items
 
-    ineligible_items = [
-        IneligibleSchemeItem(
-            id=r.scheme.id,
-            name=r.scheme.name,
-            type=r.scheme.type,
-            official_url=sanitize_url(r.scheme.official_url) or "",
-            disqualification_reasons=r.failed_reasons,
-            matched_criteria=r.matched_reasons,
-        )
-        for r in not_eligible_res
-    ]
+    not_eligible_count = len(not_eligible_res)
+
+    if req.include_ineligible:
+        ineligible_items = [
+            IneligibleSchemeItem(
+                id=r.scheme.id,
+                name=r.scheme.name,
+                type=r.scheme.type,
+                official_url=sanitize_url(r.scheme.official_url) or "",
+                disqualification_reasons=r.failed_reasons,
+                matched_criteria=r.matched_reasons,
+            )
+            for r in not_eligible_res
+        ]
+    else:
+        ineligible_items = []
 
     response_data = RecommendationResponse(
         status="success",
@@ -797,9 +798,12 @@ def api_recommend() -> Any:
         },
         missing_fields=missing_fields,
         total_eligible=len(eligible_items),
-        total_ineligible=len(ineligible_items),
+        total_ineligible=not_eligible_count,
         likely_eligible_count=len(likely_items),
         possible_count=len(possible_items),
+        not_eligible_count=not_eligible_count,
+        likely_eligible_schemes=likely_items,
+        possible_schemes=possible_items,
         likely_eligible=likely_items,
         possible=possible_items,
         eligible_schemes=eligible_items,

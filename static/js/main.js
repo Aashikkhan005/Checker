@@ -10,6 +10,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initModifyQueryButton();
     initTamilNaduCommunityToggle();
     initEducationLevelToggle();
+    initPossibleToggle();
     initTooltips();
 });
 
@@ -242,5 +243,30 @@ function initEducationLevelToggle() {
         updateVisibility(true);
     });
     updateVisibility(false);
+}
+
+/**
+ * Handle collapsible Possible Schemes section behind a toggle button
+ */
+function initPossibleToggle() {
+    const toggleBtn = document.getElementById("toggle-possible-btn");
+    const wrapper = document.getElementById("possible-schemes-wrapper");
+
+    if (!toggleBtn || !wrapper) return;
+
+    const count = toggleBtn.getAttribute("data-count") || "";
+
+    toggleBtn.addEventListener("click", function () {
+        const isCollapsed = wrapper.classList.contains("possible-collapsed");
+        if (isCollapsed) {
+            wrapper.classList.remove("possible-collapsed");
+            toggleBtn.setAttribute("aria-expanded", "true");
+            toggleBtn.textContent = "Hide additional schemes";
+        } else {
+            wrapper.classList.add("possible-collapsed");
+            toggleBtn.setAttribute("aria-expanded", "false");
+            toggleBtn.textContent = `Show ${count} more schemes that may apply (check the conditions)`;
+        }
+    });
 }
 
