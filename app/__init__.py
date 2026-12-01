@@ -10,6 +10,7 @@ import datetime
 import logging
 import sys
 from typing import Any
+from urllib.parse import urlparse
 
 from flask import Flask, jsonify, render_template, request
 from flask_limiter import Limiter
@@ -34,6 +35,24 @@ limiter = Limiter(
     storage_uri="memory://",
 )
 logger = logging.getLogger("scheme_finder")
+
+
+def classify_apply_url(url: str | None) -> str:
+    """Classify an application URL as 'pdf', 'gov', or 'external'.
+
+    Uses urlparse(url).path for PDF detection and urlparse(url).hostname
+    for government domain detection (.gov.in, .nic.in, .gov).
+    """
+    if not url or not isinstance(url, str):
+        return "external"
+    parsed = urlparse(url.strip())
+    path = (parsed.path or "").lower()
+    if path.endswith(".pdf"):
+        return "pdf"
+    hostname = (parsed.hostname or "").lower()
+    if hostname in ("gov.in", "nic.in", "gov") or hostname.endswith((".gov.in", ".nic.in", ".gov")):
+        return "gov"
+    return "external"
 
 
 def setup_logging(level_name: str) -> None:
@@ -239,6 +258,16 @@ def create_app(cfg: Config | None = None) -> Flask:
     @app.template_filter("safe_url")
     def safe_url_filter(url: str | None) -> str | None:
         return sanitize_url(url)
+
+    @app.template_filter("apply_url_type")
+    def apply_url_type_filter(url: str | None) -> str:
+        return classify_apply_url(url)
+
+    @app.context_processor
+    def inject_snapshot_month() -> dict[str, str | None]:
+        from app.services.eligibility import get_snapshot_month
+
+        return {"snapshot_month": get_snapshot_month()}
 
     # Register blueprints (imported here to avoid circular dependencies)
     from app.routes import main_bp

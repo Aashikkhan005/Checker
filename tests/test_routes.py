@@ -15,21 +15,23 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.client = self.app.test_client()
 
     def test_health_check(self):
-        """Ensure /health returns 200 with diagnostics."""
+        """Ensure /health returns 200 with diagnostics including scheme count and snapshot month."""
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertEqual(data.get("status"), "healthy")
         self.assertTrue(data.get("model_loaded"))
         self.assertGreaterEqual(data.get("schemes_catalog_count"), 4000)
+        self.assertEqual(data.get("snapshot_month"), "July 2026")
 
     def test_health_check_catalog_failure_fallback(self):
-        """Ensure /health gracefully reports 0 if schemes cannot be loaded."""
+        """Ensure /health gracefully reports 0 and null snapshot_month if schemes cannot be loaded."""
         with patch("app.routes.load_schemes", side_effect=Exception("Disk error")):
             response = self.client.get("/health")
             self.assertEqual(response.status_code, 200)
             data = response.get_json()
             self.assertEqual(data.get("schemes_catalog_count"), 0)
+            self.assertIsNone(data.get("snapshot_month"))
 
     def test_get_index(self):
         """Ensure GET / returns 200 with primary checker form, statutory snapshot footer, and no '2025' or 'verified'."""
@@ -826,17 +828,31 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn("External site - check before entering personal details", html)
 
     def test_apply_badge_classification_rules(self):
-        """Ensure Government site, PDF form, and External site badges are determined correctly."""
+        """Ensure Government site, PDF form, and External site badges use hostname/path parsing safely."""
         from flask import render_template_string
+
+        from app import classify_apply_url
+
+        # Direct unit checks on classify_apply_url
+        self.assertEqual(classify_apply_url("https://scholarships.gov.in"), "gov")
+        self.assertEqual(classify_apply_url("https://rural.nic.in/page"), "gov")
+        self.assertEqual(classify_apply_url("https://service.gov/apply"), "gov")
+        self.assertEqual(classify_apply_url("https://gov.in/scheme"), "gov")
+        self.assertEqual(classify_apply_url("https://nic.in/scheme"), "gov")
+        self.assertEqual(classify_apply_url("https://evil.com/?x=.gov.in"), "external")
+        self.assertEqual(classify_apply_url("https://gov.in.evil.com"), "external")
+        self.assertEqual(classify_apply_url("https://mygov.in.evil.com"), "external")
+        self.assertEqual(classify_apply_url("https://government-fake.com"), "external")
+        self.assertEqual(classify_apply_url("https://example.com/file.pdf?x=.gov.in"), "pdf")
 
         template_snippet = """
         {% set s = scheme %}
         {% if s.apply_url and (s.apply_url|safe_url) %}
         {% set safe_apply = s.apply_url|safe_url %}
-        {% set apply_l = safe_apply|lower %}
-        {% if '.pdf' in apply_l %}
+        {% set url_type = safe_apply|apply_url_type %}
+        {% if url_type == 'pdf' %}
             {% set badge_text = 'PDF form' %}
-        {% elif '.gov.in' in apply_l or '.nic.in' in apply_l or '.gov' in apply_l %}
+        {% elif url_type == 'gov' %}
             {% set badge_text = 'Government site' %}
         {% else %}
             {% set badge_text = 'External site - check before entering personal details' %}
@@ -848,34 +864,91 @@ class TestRoutesAndHardening(unittest.TestCase):
 
         with self.app.test_request_context("/"):
             # 1. Government portal (.gov.in)
-            h_gov = render_template_string(template_snippet, scheme={"apply_url": "https://scholarships.gov.in/portal"})
+            h_gov = render_template_string(template_snippet, scheme={"apply_url": "https://scholarships.gov.in"})
             self.assertIn("Government site", h_gov)
             self.assertIn("Apply / department link", h_gov)
 
-            # 2. Government portal (.nic.in)
-            h_nic = render_template_string(template_snippet, scheme={"apply_url": "https://rural.nic.in/page"})
-            self.assertIn("Government site", h_nic)
+            # 2. Spoofed query/subdomain/prefix domains must be External site
+            for spoof_url in (
+                "https://evil.com/?x=.gov.in",
+                "https://gov.in.evil.com",
+                "https://mygov.in.evil.com",
+                "https://government-fake.com",
+            ):
+                h_spoof = render_template_string(template_snippet, scheme={"apply_url": spoof_url})
+                self.assertIn("External site - check before entering personal details", h_spoof)
 
-            # 3. Government portal (.gov)
-            h_dotgov = render_template_string(template_snippet, scheme={"apply_url": "https://service.gov/apply"})
-            self.assertIn("Government site", h_dotgov)
-
-            # 4. PDF form
-            h_pdf = render_template_string(template_snippet, scheme={"apply_url": "https://example.com/form.pdf"})
+            # 3. PDF form with .gov.in in query string
+            h_pdf = render_template_string(
+                template_snippet, scheme={"apply_url": "https://example.com/file.pdf?x=.gov.in"}
+            )
             self.assertIn("PDF form", h_pdf)
 
-            # 5. External site
-            h_ext = render_template_string(template_snippet, scheme={"apply_url": "https://tally.so/r/apply123"})
-            self.assertIn("External site - check before entering personal details", h_ext)
-
-            # 6. Invalid URL (javascript:)
+            # 4. Invalid URL (javascript:)
             h_inv = render_template_string(template_snippet, scheme={"apply_url": "javascript:alert(1)"})
             self.assertNotIn("Apply / department link", h_inv)
             self.assertNotIn("badge", h_inv)
 
-            # 7. None / missing apply_url
+            # 5. None / missing apply_url
             h_none = render_template_string(template_snippet, scheme={"apply_url": None})
             self.assertNotIn("Apply / department link", h_none)
+
+    def test_snapshot_month_calculation_and_footer_text(self):
+        """Ensure snapshot month ignores null scraped_at, never uses imported_at, and renders in footer."""
+        from app.models import Scheme
+        from app.services.eligibility import compute_snapshot_month
+
+        schemes = [
+            Scheme(
+                id="s1",
+                name="S1",
+                official_url="https://myscheme.gov.in/s1",
+                scraped_at=None,
+                imported_at="2025-01-15",
+            ),
+            Scheme(
+                id="s2",
+                name="S2",
+                official_url="https://myscheme.gov.in/s2",
+                scraped_at=None,
+                imported_at="2025-01-15",
+            ),
+            Scheme(
+                id="s3",
+                name="S3",
+                official_url="https://myscheme.gov.in/s3",
+                scraped_at="2026-07-05 10:07:38.558+00",
+                imported_at="2025-01-15",
+            ),
+            Scheme(
+                id="s4",
+                name="S4",
+                official_url="https://myscheme.gov.in/s4",
+                scraped_at="2026-08-10 09:00:00+00",
+                imported_at="2025-01-15",
+            ),
+            Scheme(
+                id="s5",
+                name="S5",
+                official_url="https://myscheme.gov.in/s5",
+                scraped_at="2026-08-12 11:30:00+00",
+                imported_at="2025-01-15",
+            ),
+        ]
+        self.assertEqual(compute_snapshot_month(schemes), "August 2026")
+
+        # All null scraped_at returns None (never falls back to imported_at)
+        null_only = [schemes[0], schemes[1]]
+        self.assertIsNone(compute_snapshot_month(null_only))
+
+        # Dynamic footer rendering reflects get_snapshot_month()
+        with patch("app.services.eligibility.get_snapshot_month", return_value="August 2026"):
+            res = self.client.get("/")
+            self.assertEqual(res.status_code, 200)
+            self.assertIn(
+                b"Data from myscheme.gov.in, snapshot August 2026. Please confirm on the official website.",
+                res.data,
+            )
 
 
 if __name__ == "__main__":

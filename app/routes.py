@@ -34,6 +34,7 @@ from app.schemas import (
 from app.services.eligibility import (
     ALL_STATES,
     check_required_fields,
+    compute_snapshot_month,
     evaluate_all,
     has_minimum_profile,
     load_schemes,
@@ -108,8 +109,10 @@ def health_check() -> Any:
     try:
         schemes = load_schemes()
         schemes_count = len(schemes)
+        snapshot_month = compute_snapshot_month(schemes)
     except Exception:
         schemes_count = 0
+        snapshot_month = None
 
     return jsonify(
         {
@@ -119,6 +122,7 @@ def health_check() -> Any:
             "model_loaded": default_scorer.model is not None,
             "model_version": default_scorer.metadata.get("version", "1.0.0"),
             "schemes_catalog_count": schemes_count,
+            "snapshot_month": snapshot_month,
         }
     ), 200
 

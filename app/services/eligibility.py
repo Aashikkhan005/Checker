@@ -9,10 +9,12 @@ than assuming unrestricted qualification.
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import re
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1276,6 +1278,42 @@ class RuleEngine:
 
 # Singleton default rule engine instance
 default_rule_engine = RuleEngine()
+_cached_snapshot_month: str | None = None
+
+
+def compute_snapshot_month(schemes: Sequence[Scheme]) -> str | None:
+    """Compute 'Month YYYY' from the most common non-null scraped_at timestamp."""
+    month_counts: Counter[tuple[int, int]] = Counter()
+    for scheme in schemes:
+        raw = scheme.scraped_at
+        if not raw or not isinstance(raw, str):
+            continue
+        raw_str = raw.strip()
+        if not raw_str:
+            continue
+        try:
+            dt = datetime.datetime.fromisoformat(raw_str)
+            month_counts[(dt.year, dt.month)] += 1
+        except ValueError:
+            m = re.match(r"^(\d{4})-(\d{2})", raw_str)
+            if m:
+                year, month = int(m.group(1)), int(m.group(2))
+                if 1 <= month <= 12:
+                    month_counts[(year, month)] += 1
+    if not month_counts:
+        return None
+    top_year, top_month = month_counts.most_common(1)[0][0]
+    return datetime.date(top_year, top_month, 1).strftime("%B %Y")
+
+
+def get_snapshot_month() -> str | None:
+    """Return the cached catalog snapshot month, loading the default catalog if needed."""
+    if _cached_snapshot_month is None:
+        try:
+            load_schemes()
+        except Exception:
+            return None
+    return _cached_snapshot_month
 
 
 def load_schemes(data_path: Path | None = None) -> list[Scheme]:
@@ -1332,6 +1370,11 @@ def load_schemes(data_path: Path | None = None) -> list[Scheme]:
         )
     else:
         logger.info("Successfully loaded %d schemes from %s", len(validated_schemes), path)
+
+    global _cached_snapshot_month
+    snapshot = compute_snapshot_month(validated_schemes)
+    if data_path is None:
+        _cached_snapshot_month = snapshot
 
     return validated_schemes
 

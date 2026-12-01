@@ -393,11 +393,11 @@
 
                                     {% if s.apply_url and (s.apply_url|safe_url) %}
                                     {% set safe_apply = s.apply_url|safe_url %}
-                                    {% set apply_l = safe_apply|lower %}
-                                    {% if '.pdf' in apply_l %}
+                                    {% set url_type = safe_apply|apply_url_type %}
+                                    {% if url_type == 'pdf' %}
                                         {% set badge_text = 'PDF form' %}
                                         {% set badge_cls = 'badge-pdf' %}
-                                    {% elif '.gov.in' in apply_l or '.nic.in' in apply_l or '.gov' in apply_l %}
+                                    {% elif url_type == 'gov' %}
                                         {% set badge_text = 'Government site' %}
                                         {% set badge_cls = 'badge-gov' %}
                                     {% else %}
@@ -546,11 +546,11 @@
 
                                         {% if s.apply_url and (s.apply_url|safe_url) %}
                                         {% set safe_apply = s.apply_url|safe_url %}
-                                        {% set apply_l = safe_apply|lower %}
-                                        {% if '.pdf' in apply_l %}
+                                        {% set url_type = safe_apply|apply_url_type %}
+                                        {% if url_type == 'pdf' %}
                                             {% set badge_text = 'PDF form' %}
                                             {% set badge_cls = 'badge-pdf' %}
-                                        {% elif '.gov.in' in apply_l or '.nic.in' in apply_l or '.gov' in apply_l %}
+                                        {% elif url_type == 'gov' %}
                                             {% set badge_text = 'Government site' %}
                                             {% set badge_cls = 'badge-gov' %}
                                         {% else %}
@@ -622,7 +622,7 @@
 
             <!-- Clean Statutory Footer -->
             <footer class="text-center py-4 border-top mt-5">
-                <p class="mb-1 text-secondary">Data from myscheme.gov.in, snapshot July 2026. Please confirm on the official website.</p>
+                <p class="mb-1 text-secondary">{% if snapshot_month %}Data from myscheme.gov.in, snapshot {{ snapshot_month }}. Please confirm on the official website.{% else %}Data from myscheme.gov.in. Please confirm on the official website.{% endif %}</p>
                 <p class="small text-muted mb-0">© 2026 Government Scheme Finder | Indian Civic Technology Platform</p>
             </footer>
 
