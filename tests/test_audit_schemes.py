@@ -96,13 +96,18 @@ def test_audit_schemes_file_production_catalog():
     assert summary["total"] >= 4000
     assert summary["unverified"] >= 4000
     assert summary["stale"] == 0
-    assert summary["with_issues"] == 0
+    assert summary["closed"] == 1
+    assert summary["with_issues"] == 1
+    flagged = [r for r in results if r.issues]
+    assert len(flagged) == 1
+    assert flagged[0].id == "vpby"
+    assert flagged[0].issues == ["Scheme status is marked as 'closed' / inactive"]
 
 
 def test_audit_cli_entrypoint():
-    """Verify audit main function returns 0 for healthy schemes catalog."""
-    exit_code = main(["--data-path", "data/schemes.json", "--strict", "--days", "180"])
-    assert exit_code == 0
+    """Verify audit CLI returns 0 normally and 1 under --strict due to the 1 known closed scheme."""
+    assert main(["--data-path", "data/schemes.json", "--days", "180"]) == 0
+    assert main(["--data-path", "data/schemes.json", "--strict", "--days", "180"]) == 1
 
 
 def test_audit_cli_entrypoint_strict_failure(tmp_path: Path):
