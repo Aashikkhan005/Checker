@@ -48,6 +48,18 @@ logger = logging.getLogger("scheme_finder.routes")
 main_bp = Blueprint("main", __name__)
 
 
+OPTIONAL_QUESTIONS = ("student", "disability", "bpl", "minority", "widow", "senior_citizen", "farmer", "rural")
+
+
+def parse_form_answer(field: str, value: str) -> bool | None:
+    answer = value.strip().lower()
+    if answer in ("yes", "true", "1") or (field == "rural" and answer == "rural"):
+        return True
+    if answer in ("no", "false", "0") or (field == "rural" and answer == "urban"):
+        return False
+    return None
+
+
 def paginate_items(items: list[Any], page: int, per_page: int = 20) -> tuple[list[Any], dict[str, Any]]:
     """Paginate a sequence of items with bounds clamping.
 
@@ -150,7 +162,6 @@ def index() -> str:
     has_searched: bool = False
     active_tab: str = "structured"
 
-    # Pre-populate structured fields with defaults (all 8 Yes/No default to "no")
     form_data: dict[str, Any] = {
         "age": "",
         "income": "",
@@ -158,15 +169,8 @@ def index() -> str:
         "community": "",
         "gender": "",
         "state": "",
-        "student": "no",
         "education_level": "",
-        "disability": "no",
-        "bpl": "no",
-        "minority": "no",
-        "widow": "no",
-        "senior_citizen": "no",
-        "farmer": "no",
-        "rural": "no",
+        **dict.fromkeys(OPTIONAL_QUESTIONS, ""),
     }
 
     likely_pagination = empty_pagination()
@@ -318,20 +322,13 @@ def index() -> str:
             gender_raw = data_src.get("gender", "").strip().upper()
             state_raw = data_src.get("state", "").strip().title()
 
-            student_raw = data_src.get("student", "no").strip().lower()
             education_level_raw = data_src.get("education_level", "").strip()
-            disability_raw = data_src.get("disability", "no").strip().lower()
-            bpl_raw = data_src.get("bpl", "no").strip().lower()
-            minority_raw = data_src.get("minority", "no").strip().lower()
-            widow_raw = data_src.get("widow", "no").strip().lower()
-            senior_citizen_raw = data_src.get("senior_citizen", "no").strip().lower()
-            farmer_raw = data_src.get("farmer", "no").strip().lower()
-            rural_raw = data_src.get("rural", "no").strip().lower()
 
             if len(cat_raw) > 50 or len(state_raw) > 100 or len(community_raw) > 50 or len(education_level_raw) > 50:
                 logger.warning("Structured input exceeded maximum length bounds")
                 abort(400, description="Input string length exceeds permitted limits.")
 
+            answers = {field: parse_form_answer(field, data_src.get(field, "")) for field in OPTIONAL_QUESTIONS}
             form_data = {
                 "age": age_raw,
                 "income": income_raw,
@@ -339,15 +336,8 @@ def index() -> str:
                 "community": community_raw,
                 "gender": gender_raw,
                 "state": state_raw,
-                "student": "yes" if student_raw in ("yes", "true", "1") else "no",
                 "education_level": education_level_raw,
-                "disability": "yes" if disability_raw in ("yes", "true", "1") else "no",
-                "bpl": "yes" if bpl_raw in ("yes", "true", "1") else "no",
-                "minority": "yes" if minority_raw in ("yes", "true", "1") else "no",
-                "widow": "yes" if widow_raw in ("yes", "true", "1") else "no",
-                "senior_citizen": "yes" if senior_citizen_raw in ("yes", "true", "1") else "no",
-                "farmer": "yes" if farmer_raw in ("yes", "true", "1") else "no",
-                "rural": "yes" if rural_raw in ("yes", "true", "1", "rural") else "no",
+                **{field: {True: "yes", False: "no", None: ""}[value] for field, value in answers.items()},
             }
 
             age = int(age_raw) if (age_raw.isdigit() and 0 <= int(age_raw) <= 120) else None
@@ -421,31 +411,22 @@ def index() -> str:
                 category = cat_raw if cat_raw and cat_raw not in ("ANY", "ALL", "") else None
             gender = gender_raw if gender_raw and gender_raw not in ("ALL", "") else None
 
-            student = student_raw in ("yes", "true", "1")
-            disability = disability_raw in ("yes", "true", "1")
-            bpl = bpl_raw in ("yes", "true", "1")
-            minority = minority_raw in ("yes", "true", "1")
-            widow = widow_raw in ("yes", "true", "1")
-            senior_citizen = senior_citizen_raw in ("yes", "true", "1")
-            farmer = farmer_raw in ("yes", "true", "1")
-            rural = rural_raw in ("yes", "true", "1", "rural")
-
             user = UserProfile(
+                student=answers["student"],
+                disability=answers["disability"],
+                bpl=answers["bpl"],
+                minority=answers["minority"],
+                widow=answers["widow"],
+                senior_citizen=answers["senior_citizen"],
+                farmer=answers["farmer"],
+                rural=answers["rural"],
                 age=age,
                 income=income,
                 category=category,
                 community=community,
                 gender=gender,
                 state=state,
-                student=student,
                 education_level=education_level_raw if education_level_raw else None,
-                disability=disability,
-                bpl=bpl,
-                minority=minority,
-                widow=widow,
-                senior_citizen=senior_citizen,
-                farmer=farmer,
-                rural=rural,
                 raw_text=f"Structured: Age={age}, Income={income}, Category={category}, Community={community}, State={state}",
             )
 

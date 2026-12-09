@@ -116,7 +116,7 @@ def normalize_education_level(val: str | None) -> str | None:
     return cleaned
 
 
-def infer_education_level_from_age(age: int | None, student: bool = False) -> str | None:
+def infer_education_level_from_age(age: int | None, student: bool | None = None) -> str | None:
     """Default education level based on age when not provided ('no guess').
 
     - age <= 15: School (up to 10th)
@@ -130,7 +130,7 @@ def infer_education_level_from_age(age: int | None, student: bool = False) -> st
         return "School (up to 10th)"
     if 16 <= age <= 17:
         return "Higher secondary (11th-12th)"
-    if not student:
+    if student is False:
         return "Not studying"
     return None
 
@@ -170,13 +170,13 @@ class UserProfile:
     gender: str | None = None
     state: str | None = None
     raw_text: str = ""
-    disability: bool = False
-    bpl: bool = False
-    minority: bool = False
-    widow: bool = False
-    senior_citizen: bool = False
-    farmer: bool = False
-    rural: bool = False
+    disability: bool | None = None
+    bpl: bool | None = None
+    minority: bool | None = None
+    widow: bool | None = None
+    senior_citizen: bool | None = None
+    farmer: bool | None = None
+    rural: bool | None = None
     rural_urban: str | None = None
     community: str | None = None
     education_level: str | None = None
@@ -195,19 +195,12 @@ class UserProfile:
             self.rural = False
         if self.student is not None:
             self.student = bool(self.student)
-        self.disability = bool(self.disability)
-        self.bpl = bool(self.bpl)
-        self.minority = bool(self.minority)
-        self.widow = bool(self.widow)
-        self.senior_citizen = bool(self.senior_citizen)
-        self.farmer = bool(self.farmer)
-        self.rural = bool(self.rural)
 
         # Normalize education level if provided, or infer from age
         if self.education_level is not None:
             self.education_level = normalize_education_level(self.education_level)
         if not self.education_level and self.age is not None:
-            self.education_level = infer_education_level_from_age(self.age, bool(self.student))
+            self.education_level = infer_education_level_from_age(self.age, self.student)
 
         # Normalize and map Tamil Nadu community
         if self.community is not None:

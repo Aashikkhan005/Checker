@@ -150,10 +150,10 @@
 
                             <hr class="my-4">
 
-                            <!-- Yes / No Questions (Default "No") -->
+                            <!-- Optional questions -->
                             <div class="mb-3">
-                                <h3 class="h6 fw-bold text-dark mb-1">Additional Demographic Questions (Yes / No)</h3>
-                                <p class="text-muted small mb-3">All default to "No". Answering 'No' lets us exclude schemes that clearly require that group. Always read the full conditions.</p>
+                                <h3 class="h6 fw-bold text-dark mb-1">Additional Demographic Questions</h3>
+                                <p class="text-muted small mb-3">Leave a question unanswered if you are unsure. Schemes that require that information may appear under Possible.</p>
                             </div>
 
                             <div class="row g-3">
@@ -161,7 +161,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-student" class="form-label small fw-semibold">Enrolled Student?</label>
                                     <select id="struct-student" name="student" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.student != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.student else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.student == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.student == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -184,7 +185,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-disability" class="form-label small fw-semibold">Person with disability (40% or more)?</label>
                                     <select id="struct-disability" name="disability" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.disability != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.disability else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.disability == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.disability == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -193,7 +195,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-bpl" class="form-label small fw-semibold">Below Poverty Line (BPL)?</label>
                                     <select id="struct-bpl" name="bpl" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.bpl != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.bpl else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.bpl == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.bpl == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -205,7 +208,8 @@
                                         <span class="text-muted fw-normal d-block field-hint">(BCM students may select Yes if Muslim)</span>
                                     </label>
                                     <select id="struct-minority" name="minority" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.minority != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.minority else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.minority == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.minority == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -214,7 +218,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-widow" class="form-label small fw-semibold">Widow / Destitute?</label>
                                     <select id="struct-widow" name="widow" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.widow != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.widow else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.widow == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.widow == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -223,7 +228,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-senior" class="form-label small fw-semibold">Senior Citizen (60+)?</label>
                                     <select id="struct-senior" name="senior_citizen" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.senior_citizen != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.senior_citizen else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.senior_citizen == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.senior_citizen == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -232,7 +238,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-farmer" class="form-label small fw-semibold">Farmer / Agri Worker?</label>
                                     <select id="struct-farmer" name="farmer" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.farmer != 'yes' else '' }}>No</option>
+                                        <option value="" {{ 'selected' if not form_data.farmer else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.farmer == 'no' else '' }}>No</option>
                                         <option value="yes" {{ 'selected' if form_data.farmer == 'yes' else '' }}>Yes</option>
                                     </select>
                                 </div>
@@ -241,7 +248,8 @@
                                 <div class="col-sm-6 col-md-3">
                                     <label for="struct-rural" class="form-label small fw-semibold">Area (Rural vs Urban)?</label>
                                     <select id="struct-rural" name="rural" class="form-select form-select-sm">
-                                        <option value="no" {{ 'selected' if form_data.rural != 'yes' else '' }}>No (Urban)</option>
+                                        <option value="" {{ 'selected' if not form_data.rural else '' }}>Not specified</option>
+                                        <option value="no" {{ 'selected' if form_data.rural == 'no' else '' }}>No (Urban)</option>
                                         <option value="yes" {{ 'selected' if form_data.rural == 'yes' else '' }}>Yes (Rural)</option>
                                     </select>
                                 </div>
@@ -277,7 +285,7 @@
                         {% endif %}
                         <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender if parsed_profile.gender is not none else 'Not specified' }}</strong></span>
                         <span class="profile-pill">State: <strong>{{ parsed_profile.state if parsed_profile.state is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">Student: <strong>{{ 'Yes' if parsed_profile.student else 'No' }}</strong></span>
+                        <span class="profile-pill">Student: <strong>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.student] }}</strong></span>
                         {% if parsed_profile.education_level %}
                         <span class="profile-pill">Education: <strong>{{ parsed_profile.education_level }}</strong></span>
                         {% endif %}

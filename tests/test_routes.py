@@ -15,14 +15,16 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.client = self.app.test_client()
 
     def test_health_check(self):
-        """Ensure /health returns 200 with diagnostics including scheme count and snapshot month."""
-        response = self.client.get("/health")
-        self.assertEqual(response.status_code, 200)
-        data = response.get_json()
-        self.assertEqual(data.get("status"), "healthy")
-        self.assertTrue(data.get("model_loaded"))
-        self.assertGreaterEqual(data.get("schemes_catalog_count"), 4000)
-        self.assertEqual(data.get("snapshot_month"), "July 2026")
+        """Report a healthy catalog and the scorer's model availability in both modes."""
+        for model, expected_loaded in ((None, False), (object(), True)):
+            with self.subTest(model_loaded=expected_loaded), patch("app.routes.default_scorer.model", model):
+                response = self.client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                data = response.get_json()
+                self.assertEqual(data.get("status"), "healthy")
+                self.assertIs(data["model_loaded"], expected_loaded)
+                self.assertGreaterEqual(data.get("schemes_catalog_count"), 4000)
+                self.assertEqual(data.get("snapshot_month"), "July 2026")
 
     def test_health_check_catalog_failure_fallback(self):
         """Ensure /health gracefully reports 0 and null snapshot_month if schemes cannot be loaded."""
@@ -107,6 +109,39 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn(b"Possible Schemes", response.data)
         self.assertIn(b"schemes were excluded because a stated condition does not match", response.data)
         self.assertNotIn(b"Ineligible Schemes", response.data)
+
+    def test_unanswered_student_question_in_web_and_api(self):
+        from app.models import Scheme
+
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        scheme = Scheme(name="Study grant", min_age=18, max_income=200_000, student_required=True)
+        profile = {"age": 22, "income": 100_000, "category": "GENERAL", "gender": "FEMALE", "state": "Kerala"}
+        with patch("app.routes.load_schemes", return_value=[scheme]):
+            for extra, tier, display in (
+                ({}, "Possible", "Not specified"),
+                ({"student": None}, "Possible", "Not specified"),
+                ({"student": False}, "Not eligible", "No"),
+                ({"student": True}, "Likely eligible", "Yes"),
+            ):
+                with self.subTest(extra=extra):
+                    api = self.client.post("/api/recommend", json={**profile, **extra})
+                    self.assertEqual(api.status_code, 200)
+                    result = api.get_json()
+                    self.assertIs(result["citizen_profile"]["student"], extra.get("student"))
+                    self.assertEqual(result["possible_count"], int(tier == "Possible"))
+                    self.assertEqual(result["likely_eligible_count"], int(tier == "Likely eligible"))
+                    self.assertEqual(result["not_eligible_count"], int(tier == "Not eligible"))
+                    if tier == "Possible":
+                        self.assertIsNone(result["citizen_profile"]["education_level"])
+                    answers = {"student": "" if display == "Not specified" else display} if extra else {}
+                    web = self.client.post("/", data={**profile, **answers})
+                    self.assertEqual(web.status_code, 200)
+                    html = web.get_data(as_text=True)
+                    self.assertIn(f"Student: <strong>{display}</strong>", html)
+                    if tier == "Not eligible":
+                        self.assertIn("1 schemes were excluded", html)
+                    else:
+                        self.assertIn(f'data-outcome="{tier}"', html)
 
     def test_web_form_structured_with_missing_fields(self):
         """Ensure POST / with blank structured inputs blocks search and identifies missing fields."""

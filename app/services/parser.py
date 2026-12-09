@@ -276,7 +276,7 @@ def parse_student_status(text: str) -> bool | None:
 
     Returns:
         True if current student status is indicated,
-        False if explicitly indicated as non-student/employed,
+        False if the description indicates non-enrollment,
         None if undetected.
     """
     clean_text = (text or "").lower()
@@ -284,7 +284,7 @@ def parse_student_status(text: str) -> bool | None:
     # Negative assertions take precedence
     negative_pattern = (
         r"\b(not\s+(?:a\s+)?student|non-student|completed\s+(?:my\s+)?(?:studies|graduation|college)|"
-        r"graduated|working\s+professional|employed|employee|farmer|businessman|job\s+holder)\b"
+        r"graduated|not\s+studying)\b"
     )
     if re.search(negative_pattern, clean_text, re.IGNORECASE):
         return False
@@ -383,7 +383,7 @@ def parse_education_level(text: str) -> str | None:
         re.IGNORECASE,
     ):
         return "School (up to 10th)"
-    if re.search(r"\b(not\s+studying|working|employed|job|unemployed)\b", clean_text, re.IGNORECASE):
+    if re.search(r"\bnot\s+studying\b", clean_text, re.IGNORECASE):
         return "Not studying"
     return None
 

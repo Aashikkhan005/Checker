@@ -1184,3 +1184,92 @@ def test_post_matric_scheme_name_restriction_for_school_student():
     res = default_rule_engine.evaluate(u_school, pm_scheme)
     assert res.status == "Not eligible"
     assert any("Scheme is restricted to" in f for f in res.failed_reasons)
+
+
+@pytest.mark.parametrize(
+    ("field", "criteria", "expected_yes", "expected_no"),
+    [
+        ("student", {"student_required": True}, "Likely eligible", "Not eligible"),
+        ("disability", {"disability_required": True}, "Likely eligible", "Not eligible"),
+        ("bpl", {"bpl_required": True}, "Likely eligible", "Not eligible"),
+        ("minority", {"description": "Minority assistance"}, "Likely eligible", "Not eligible"),
+        ("widow", {"description": "Assistance for widows"}, "Likely eligible", "Not eligible"),
+        ("senior_citizen", {"description": "Senior citizen assistance"}, "Likely eligible", "Not eligible"),
+        ("farmer", {"description": "Assistance for farmers"}, "Likely eligible", "Not eligible"),
+        ("rural", {"residence": "rural"}, "Likely eligible", "Not eligible"),
+        ("rural", {"residence": "urban"}, "Not eligible", "Likely eligible"),
+    ],
+)
+def test_unanswered_required_question_keeps_scheme_possible(field, criteria, expected_yes, expected_no):
+    scheme = Scheme(name="Grant", states=["Kerala"], max_income=100_000, **criteria)
+    profile = {"state": "Kerala", "income": 50_000}
+    unanswered = evaluate_scheme(UserProfile(**profile), scheme)
+    assert unanswered.status == "Possible"
+    assert unanswered.concrete_matches == 2
+    assert unanswered.failed_reasons == []
+    assert any(
+        "not specified" in reason and field.split("_")[0] in reason.lower() for reason in unanswered.unknown_reasons
+    )
+    assert evaluate_scheme(UserProfile(**profile, **{field: True}), scheme).status == expected_yes
+    assert evaluate_scheme(UserProfile(**profile, **{field: False}), scheme).status == expected_no
+    assert evaluate_scheme(UserProfile(state="Kerala", income=100_001), scheme).status == "Not eligible"
+
+
+def test_missing_community_for_restricted_scheme():
+    scheme = Scheme(name="Grant for BC students", states=["Tamil Nadu"], min_age=18)
+    result = evaluate_scheme(UserProfile(state="Tamil Nadu", age=22), scheme)
+    assert result.status == "Possible"
+    assert "Tamil Nadu community not specified" in result.unknown_reasons
+
+
+@pytest.mark.parametrize("age", [60, 65, 80])
+def test_age_and_senior_checks_supply_one_fact(age):
+    scheme = Scheme(name="Senior citizen grant", min_age=60)
+    result = evaluate_scheme(UserProfile(age=age, senior_citizen=True), scheme)
+    assert result.concrete_matches == 1
+    assert len(result.matched_reasons) == 2
+    assert result.status == "Possible"
+
+
+def test_duplicate_rules_do_not_hide_failures_or_missing_answers():
+    from app.services.eligibility import RuleEngine, SeniorCitizenRule
+
+    engine = RuleEngine([AgeRule(), SeniorCitizenRule(), IncomeRule(), StudentRule()])
+    scheme = Scheme(name="Senior grant", min_age=60, max_income=100_000, student_required=True)
+    unknown = engine.evaluate(UserProfile(age=65, income=50_000), scheme)
+    assert unknown.concrete_matches == 2
+    assert unknown.status == "Possible"
+    assert any("Student status not specified" in reason for reason in unknown.unknown_reasons)
+    rejected = engine.evaluate(UserProfile(age=65, income=50_000, student=False), scheme)
+    assert rejected.status == "Not eligible"
+    assert rejected.failed_reasons
+    accepted = engine.evaluate(UserProfile(age=65, income=50_000, student=True), scheme)
+    assert accepted.status == "Likely eligible"
+    assert accepted.concrete_matches == 3
+    repeated = RuleEngine([AgeRule(), AgeRule()]).evaluate(UserProfile(age=65), scheme)
+    assert repeated.concrete_matches == 1
+    assert repeated.status == "Possible"
+
+
+@pytest.mark.parametrize(
+    ("profile", "criteria"),
+    [
+        ({"age": 14}, {"name": "School grant", "min_age": 10}),
+        ({"age": 17}, {"name": "Higher secondary grant", "min_age": 16}),
+        ({"category": "Minority"}, {"name": "Minority grant", "categories": ["Minority"]}),
+        ({"community": "BC"}, {"name": "BC grant", "categories": ["OBC"]}),
+    ],
+)
+def test_overlapping_profile_facts_do_not_promote_scheme(profile, criteria):
+    result = evaluate_scheme(UserProfile(**profile), Scheme(**criteria))
+    assert result.concrete_matches == 1
+    assert result.status == "Possible"
+
+
+def test_unrestricted_rules_add_no_evidence_with_known_answers():
+    scheme = Scheme(name="General grant", categories=["ALL"], states=["All"], gender="all", student_required=False)
+    user = UserProfile(age=65, student=True, senior_citizen=True, rural=False, category="GENERAL")
+    result = evaluate_scheme(user, scheme)
+    assert result.concrete_matches == 0
+    assert result.matched_reasons == []
+    assert result.status == "Possible"

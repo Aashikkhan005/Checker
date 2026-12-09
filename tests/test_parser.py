@@ -289,11 +289,11 @@ def test_age_representations():
             "State government employee, aged 35, income 6 LPA, general quota",
             35,
             600_000,
-            False,
+            None,
             "GENERAL",
             None,
             None,
-            [],
+            ["student status"],
         ),
     ],
 )
@@ -316,3 +316,15 @@ def test_tricky_user_queries(
     assert profile.gender == expected_gender
     assert profile.state == expected_state
     assert missing_fields == expected_missing
+
+
+def test_employment_does_not_answer_student_question():
+    for description, expected in (
+        ("I am 24 and employed", None),
+        ("I am 24 and employed and studying", True),
+        ("I am 24 and employed and not studying", False),
+    ):
+        profile, _ = parse_user_input(description)
+        assert profile.student is expected
+        if expected is None:
+            assert profile.education_level is None

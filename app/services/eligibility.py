@@ -47,6 +47,7 @@ class RuleEvaluation:
     rule_name: str
     status: str  # "passed", "failed", "unknown"
     message: str
+    missing_answer: bool = False
 
     @property
     def passed(self) -> bool:
@@ -448,6 +449,7 @@ class StudentRule(EligibilityRule):
                 rule_name=self.name,
                 status="unknown",
                 message="Student status not specified (scheme requires enrolled student)",
+                missing_answer=True,
             )
 
         if not user.student:
@@ -608,6 +610,8 @@ class DisabilityRule(EligibilityRule):
         if not is_req:
             return RuleEvaluation(self.name, "unknown", "No disability requirement specified")
 
+        if user.disability is None:
+            return RuleEvaluation(self.name, "unknown", "Disability status not specified", missing_answer=True)
         if user.disability:
             return RuleEvaluation(self.name, "passed", "Benchmark disability requirement satisfied")
 
@@ -629,6 +633,10 @@ class BplRule(EligibilityRule):
         if not is_req:
             return RuleEvaluation(self.name, "unknown", "No BPL requirement specified")
 
+        if user.bpl is None:
+            return RuleEvaluation(
+                self.name, "unknown", "Below Poverty Line (BPL) status not specified", missing_answer=True
+            )
         if user.bpl:
             return RuleEvaluation(self.name, "passed", "Below Poverty Line (BPL) status confirmed")
 
@@ -663,6 +671,9 @@ class MinorityRule(EligibilityRule):
         if user_is_minority:
             return RuleEvaluation(self.name, "passed", "Notified minority community membership confirmed")
 
+        if user.minority is None:
+            return RuleEvaluation(self.name, "unknown", "Minority status not specified", missing_answer=True)
+
         return RuleEvaluation(
             self.name, "failed", "Scheme requires notified minority community membership (applicant answered No)"
         )
@@ -681,6 +692,8 @@ class WidowRule(EligibilityRule):
         if not is_widow_req:
             return RuleEvaluation(self.name, "unknown", "No widow status requirement specified")
 
+        if user.widow is None:
+            return RuleEvaluation(self.name, "unknown", "Widow status not specified", missing_answer=True)
         if user.widow:
             return RuleEvaluation(self.name, "passed", "Widow / destitute category confirmed")
 
@@ -706,6 +719,11 @@ class SeniorCitizenRule(EligibilityRule):
         if is_senior:
             return RuleEvaluation(self.name, "passed", "Senior citizen eligibility confirmed")
 
+        if user.senior_citizen is None:
+            if user.age is None:
+                return RuleEvaluation(self.name, "unknown", "Senior citizen status not specified", missing_answer=True)
+            return RuleEvaluation(self.name, "failed", f"Age {user.age} is below the senior citizen threshold of 60")
+
         return RuleEvaluation(
             self.name, "failed", "Scheme requires senior citizen status (aged 60+) (applicant answered No)"
         )
@@ -724,6 +742,8 @@ class FarmerRule(EligibilityRule):
         if not is_farmer_req:
             return RuleEvaluation(self.name, "unknown", "No farmer status requirement specified")
 
+        if user.farmer is None:
+            return RuleEvaluation(self.name, "unknown", "Farmer status not specified", missing_answer=True)
         if user.farmer:
             return RuleEvaluation(self.name, "passed", "Farmer / agricultural worker status confirmed")
 
@@ -740,6 +760,8 @@ class ResidenceRule(EligibilityRule):
         return "Residence Area"
 
     def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        if scheme.residence in ("rural", "urban") and user.rural is None:
+            return RuleEvaluation(self.name, "unknown", "Rural or urban residence not specified", missing_answer=True)
         if scheme.residence == "rural":
             if user.rural:
                 return RuleEvaluation(self.name, "passed", "Rural residence requirement satisfied")
@@ -783,6 +805,9 @@ class TamilNaduCommunityRule(EligibilityRule):
                 status="unknown",
                 message="No specific Tamil Nadu community criteria specified",
             )
+
+        if not user.community:
+            return RuleEvaluation(self.name, "unknown", "Tamil Nadu community not specified", missing_answer=True)
 
         if user_matches_tn_communities(user.community, mentioned):
             return RuleEvaluation(
@@ -1186,6 +1211,23 @@ class RuleEngine:
         )
 
     @staticmethod
+    def _evidence_key(rule: EligibilityRule, user: UserProfile) -> str:
+        """Group overlapping checks by the applicant fact supporting the match."""
+        if isinstance(rule, (AgeRule, SeniorCitizenRule)):
+            return "age"
+        if isinstance(rule, (CategoryRule, TamilNaduCommunityRule)):
+            return "category"
+        if isinstance(rule, MinorityRule) and user.category and user.category.upper() == "MINORITY":
+            return "category"
+        # These school levels can be populated automatically from age.
+        if isinstance(rule, EducationLevelRule) and user.age is not None:
+            if user.age <= 15 and user.education_level == "School (up to 10th)":
+                return "age"
+            if 16 <= user.age <= 17 and user.education_level == "Higher secondary (11th-12th)":
+                return "age"
+        return rule.name
+
+    @staticmethod
     def _has_blank_restriction(user: UserProfile, scheme: Scheme) -> bool:
         """Check if the applicant left blank a field that the scheme restricts."""
         # Age restriction
@@ -1225,7 +1267,8 @@ class RuleEngine:
         matched_reasons: list[str] = []
         failed_reasons: list[str] = []
         unknown_reasons: list[str] = []
-        concrete_matches: int = 0
+        evidence: set[str] = set()
+        missing_answer = False
 
         for rule in self.rules:
             res = rule.evaluate(user, scheme)
@@ -1233,11 +1276,12 @@ class RuleEngine:
                 # Only concrete matches are recorded under matched_reasons
                 if self._is_concrete_match(rule, scheme, user):
                     matched_reasons.append(res.message)
-                    concrete_matches += 1
+                    evidence.add(self._evidence_key(rule, user))
             elif res.status == "failed":
                 failed_reasons.append(res.message)
             else:
                 unknown_reasons.append(res.message)
+                missing_answer = missing_answer or res.missing_answer
 
         # Check if the user left a field blank that the scheme restricts
         blank_restriction = self._has_blank_restriction(user, scheme)
@@ -1252,7 +1296,8 @@ class RuleEngine:
             status = "Not eligible"
             is_eligible = False
         elif (
-            concrete_matches >= 2
+            len(evidence) >= 2
+            and not missing_answer
             and not blank_restriction
             and not force_possible
             and scheme.for_individuals is not False
@@ -1272,7 +1317,7 @@ class RuleEngine:
             failed_reasons=failed_reasons,
             unknown_reasons=unknown_reasons,
             score=0.0,
-            concrete_matches=concrete_matches,
+            concrete_matches=len(evidence),
         )
 
 
