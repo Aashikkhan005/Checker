@@ -1,0 +1,52 @@
+[
+  {
+    "id": "fpgsdau",
+    "name": "Fellowship for the Post-Graduate Students in Various Faculties Various Faculties of Sardarkrushinagar Dantiwada Agricultural University",
+    "official_url": "https://www.myscheme.gov.in/schemes/fpgsdau",
+    "apply_url": "https://mariyojana.gujarat.gov.in/Schemeatoz.aspx",
+    "verified": false,
+    "last_verified": null,
+    "review_status": "pending_official_check",
+    "pending_checks": ["eligibility", "benefits", "application_status"]
+  },
+  {
+    "id": "ifticmwstc",
+    "name": "Incentive For The Intra Caste Marriage within Scheduled Tribe Community",
+    "official_url": "https://www.myscheme.gov.in/schemes/ifticmwstc",
+    "apply_url": "https://twd.karnataka.gov.in/",
+    "verified": false,
+    "last_verified": null,
+    "review_status": "pending_official_check",
+    "pending_checks": ["eligibility", "benefits", "application_status"]
+  },
+  {
+    "id": "imspesy",
+    "name": "Indira Mahila Shakti Udyam Protsahan Yojana",
+    "official_url": "https://www.myscheme.gov.in/schemes/imspesy",
+    "apply_url": "https://ssoapps.rajasthan.gov.in/imsupy/Introduction.aspx",
+    "verified": false,
+    "last_verified": null,
+    "review_status": "pending_official_check",
+    "pending_checks": ["eligibility", "benefits", "application_status"]
+  },
+  {
+    "id": "ahst",
+    "name": "\"Advance / High Skill Training\" Component of the \"Development of Industries\" Scheme",
+    "official_url": "https://www.myscheme.gov.in/schemes/ahst",
+    "apply_url": "https://dic.py.gov.in/application-forms-download-area",
+    "verified": false,
+    "last_verified": null,
+    "review_status": "pending_official_check",
+    "pending_checks": ["eligibility", "benefits", "application_status"]
+  },
+  {
+    "id": "ahstc-dc",
+    "name": "\"Advance/High Skill Training in Coir\" Component of the \"Development of Coir\" Scheme",
+    "official_url": "https://www.myscheme.gov.in/schemes/ahstc-dc",
+    "apply_url": "https://dic.py.gov.in/sites/default/files/coir.doc",
+    "verified": false,
+    "last_verified": null,
+    "review_status": "pending_official_check",
+    "pending_checks": ["eligibility", "benefits", "application_status"]
+  }
+]
