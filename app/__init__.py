@@ -224,6 +224,22 @@ def create_app(cfg: Config | None = None) -> Flask:
         "camera": "()",
         "microphone": "()",
     }
+    @app.after_request
+    def preserve_profile_privacy(response):
+        from flask import request
+
+        if (
+            response.headers.get("Cache-Control") == "no-store"
+            and (
+                request.method == "POST"
+                or request.endpoint == "main.api_recommend"
+                or bool(request.query_string)
+            )
+        ):
+            response.headers["Referrer-Policy"] = "no-referrer"
+
+        return response
+    
 
     Talisman(
         app,

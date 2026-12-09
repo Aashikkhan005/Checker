@@ -7,11 +7,10 @@ HTML views with CSRF security and a public REST JSON API endpoint with Pydantic 
 from __future__ import annotations
 
 import datetime
-import json
 import logging
 from typing import Any
 
-from flask import Blueprint, abort, jsonify, render_template, request, send_from_directory
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 from pydantic import ValidationError
 
 from app import csrf, limiter
@@ -46,6 +45,14 @@ from app.services.scoring import compute_relevance_label, default_scorer
 
 logger = logging.getLogger("scheme_finder.routes")
 main_bp = Blueprint("main", __name__)
+
+
+@main_bp.after_request
+def protect_profile_responses(response: Any) -> Any:
+    if request.endpoint in ("main.index", "main.api_recommend"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 OPTIONAL_QUESTIONS = ("student", "disability", "bpl", "minority", "widow", "senior_citizen", "farmer", "rural")
@@ -146,7 +153,7 @@ def health_check() -> Any:
 
 @main_bp.route("/", methods=["GET", "POST"])
 @limiter.limit(config.RATE_LIMIT_FORM, methods=["POST"])
-def index() -> str:
+def index() -> Any:
     """Render the search interface and process scheme evaluation requests.
 
     The primary input is the structured full form. All 5 core demographic fields
@@ -175,10 +182,10 @@ def index() -> str:
 
     likely_pagination = empty_pagination()
     possible_pagination = empty_pagination()
-    query_params: dict[str, Any] = {}
+    pagination_fields: dict[str, Any] = {}
 
     def parse_page_param(name: str) -> int:
-        val = request.args.get(name, "1")
+        val = request.form.get(name, "1")
         try:
             return max(1, int(val))
         except (ValueError, TypeError):
@@ -187,27 +194,14 @@ def index() -> str:
     page_likely = parse_page_param("page_likely")
     page_possible = parse_page_param("page_possible")
 
-    is_search_request = request.method == "POST" or any(
-        k in request.args
-        for k in (
-            "age",
-            "income",
-            "category",
-            "community",
-            "gender",
-            "state",
-            "student",
-            "education_level",
-            "details",
-            "page_likely",
-            "page_possible",
-            "page_ineligible",
-        )
-    )
+    if request.method == "GET" and request.args:
+        return redirect(url_for("main.index"), code=303)
+
+    is_search_request = request.method == "POST"
 
     if is_search_request:
         has_searched = True
-        data_src = request.form if request.method == "POST" else request.args
+        data_src = request.form
         form_type = data_src.get("form_type", "structured")
 
         if form_type in ("nlp", "prefill"):
@@ -230,7 +224,7 @@ def index() -> str:
                         likely_pagination=empty_pagination(),
                         possible_pagination=empty_pagination(),
                         not_eligible_pagination=empty_pagination(),
-                        query_params={},
+                        pagination_fields={},
                         user_query=user_query,
                         parsed_profile=None,
                         missing_fields=[],
@@ -253,7 +247,7 @@ def index() -> str:
                     likely_pagination=empty_pagination(),
                     possible_pagination=empty_pagination(),
                     not_eligible_pagination=empty_pagination(),
-                    query_params={},
+                    pagination_fields={},
                     user_query=user_query,
                     parsed_profile=None,
                     missing_fields=[],
@@ -300,7 +294,7 @@ def index() -> str:
                     likely_pagination=empty_pagination(),
                     possible_pagination=empty_pagination(),
                     not_eligible_pagination=empty_pagination(),
-                    query_params={},
+                    pagination_fields={},
                     user_query=user_query,
                     parsed_profile=None,
                     missing_fields=missing,
@@ -360,7 +354,7 @@ def index() -> str:
                         likely_pagination=empty_pagination(),
                         possible_pagination=empty_pagination(),
                         not_eligible_pagination=empty_pagination(),
-                        query_params={},
+                        pagination_fields={},
                         user_query=user_query,
                         parsed_profile=None,
                         missing_fields=[],
@@ -385,7 +379,7 @@ def index() -> str:
                     likely_pagination=empty_pagination(),
                     possible_pagination=empty_pagination(),
                     not_eligible_pagination=empty_pagination(),
-                    query_params={},
+                    pagination_fields={},
                     user_query=user_query,
                     parsed_profile=None,
                     missing_fields=[],
@@ -445,7 +439,7 @@ def index() -> str:
                 likely_pagination=empty_pagination(),
                 possible_pagination=empty_pagination(),
                 not_eligible_pagination=empty_pagination(),
-                query_params={},
+                pagination_fields={},
                 user_query=user_query,
                 parsed_profile=None,
                 missing_fields=missing_fields,
@@ -477,8 +471,8 @@ def index() -> str:
             "rural": user.rural,
         }
 
-        # Build query parameters dictionary to preserve in pagination links
-        query_params = {
+        # Preserve submitted fields in CSRF-protected POST pagination.
+        pagination_fields = {
             "form_type": form_type,
             "age": form_data["age"],
             "income": form_data["income"],
@@ -497,7 +491,7 @@ def index() -> str:
             "rural": form_data["rural"],
         }
         if user_query:
-            query_params["details"] = user_query
+            pagination_fields["details"] = user_query
 
         # Load and evaluate schemes (filters to user's state only + nationwide)
         schemes = load_schemes()
@@ -567,7 +561,7 @@ def index() -> str:
         total_ineligible=total_ineligible if is_search_request else 0,
         likely_pagination=likely_pagination,
         possible_pagination=possible_pagination,
-        query_params=query_params,
+        pagination_fields=pagination_fields,
         user_query=user_query,
         parsed_profile=parsed_profile,
         missing_fields=missing_fields,
@@ -637,12 +631,15 @@ def api_recommend() -> Any:
     try:
         req = RecommendationRequest.model_validate(raw_json)
     except ValidationError as e:
-        logger.warning("API validation error: %s", e)
+        logger.warning("API validation failed (%d errors)", e.error_count())
         return jsonify(
             {
                 "error": "Validation Error",
                 "message": "Invalid request parameters.",
-                "details": json.loads(e.json()),
+                "details": [
+                    {"loc": list(error["loc"]), "type": error["type"]}
+                    for error in e.errors(include_input=False, include_context=False)
+                ],
             }
         ), 400
 

@@ -1,3 +1,14 @@
+{% macro pagination_button(likely_page, possible_page, label) %}
+<form method="POST" action="{{ url_for('main.index') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for field, value in pagination_fields.items() %}
+    <input type="hidden" name="{{ field }}" value="{{ value }}">
+    {% endfor %}
+    <input type="hidden" name="page_likely" value="{{ likely_page }}">
+    <input type="hidden" name="page_possible" value="{{ possible_page }}">
+    <button type="submit" class="btn btn-outline-primary btn-sm">{{ label }}</button>
+</form>
+{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -439,7 +450,7 @@
                     <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Likely eligible pagination">
                         <div>
                             {% if likely_pagination.has_prev %}
-                            <a href="{{ url_for('main.index', page_likely=likely_pagination.prev_page, page_possible=possible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">&larr; Previous</a>
+                            {{ pagination_button(likely_pagination.prev_page, possible_pagination.page, '← Previous') }}
                             {% else %}
                             <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
                             {% endif %}
@@ -447,7 +458,7 @@
                         <span class="small text-muted">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }}</span>
                         <div>
                             {% if likely_pagination.has_next %}
-                            <a href="{{ url_for('main.index', page_likely=likely_pagination.next_page, page_possible=possible_pagination.page, **query_params) }}" class="btn btn-outline-primary btn-sm">Next &rarr;</a>
+                            {{ pagination_button(likely_pagination.next_page, possible_pagination.page, 'Next →') }}
                             {% else %}
                             <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
                             {% endif %}
@@ -592,7 +603,7 @@
                         <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Possible schemes pagination">
                             <div>
                                 {% if possible_pagination.has_prev %}
-                                <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.prev_page, **query_params) }}" class="btn btn-outline-primary btn-sm">&larr; Previous</a>
+                                {{ pagination_button(likely_pagination.page, possible_pagination.prev_page, '← Previous') }}
                                 {% else %}
                                 <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
                                 {% endif %}
@@ -600,7 +611,7 @@
                             <span class="small text-muted">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }}</span>
                             <div>
                                 {% if possible_pagination.has_next %}
-                                <a href="{{ url_for('main.index', page_likely=likely_pagination.page, page_possible=possible_pagination.next_page, **query_params) }}" class="btn btn-outline-primary btn-sm">Next &rarr;</a>
+                                {{ pagination_button(likely_pagination.page, possible_pagination.next_page, 'Next →') }}
                                 {% else %}
                                 <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
                                 {% endif %}

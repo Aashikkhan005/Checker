@@ -345,3 +345,70 @@ def test_logs_do_not_contain_user_pii(client, caplog) -> None:
     assert "inc=240000" not in full_log_text
     assert "cat=OBC" not in full_log_text
     assert "Evaluation complete:" in full_log_text
+
+
+def test_pagination_posts_profile_with_csrf(sec_app, monkeypatch):
+    import html
+    import re
+
+    from app.models import Scheme
+
+    sec_app.config["WTF_CSRF_ENABLED"] = True
+    schemes = [Scheme(id=f"grant-{i}", name=f"Grant {i}", min_age=18, max_income=900000) for i in range(45)] + [
+        Scheme(id=f"possible-{i}", name=f"Possible {i}") for i in range(45)
+    ]
+    monkeypatch.setattr("app.routes.load_schemes", lambda: schemes)
+    client = sec_app.test_client()
+    landing = client.get("/").get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', landing)[1]
+    payload = {
+        "csrf_token": token,
+        "form_type": "prefill",
+        "details": "I am 22 years old male from Tamil Nadu, BC community, income 876543. privacy_marker_25",
+    }
+    response = client.post("/", data=payload)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    markup = response.get_data(as_text=True)
+    urls = re.findall(r'(?:href|action)="([^"]*)"', markup)
+    assert all("?" not in url for url in urls)
+    assert all("876543" not in url and "privacy_marker_25" not in url for url in urls)
+    cookie = client.get_cookie("session")
+    session_data = sec_app.session_interface.get_signing_serializer(sec_app).loads(cookie.value)
+    assert set(session_data) == {"csrf_token"}
+
+    forms = re.findall(r'<form method="POST" action="/">([\s\S]*?)</form>', markup)
+    pagers = [body for body in forms if 'name="page_possible"' in body]
+    assert len(pagers) == 2
+    for body in pagers:
+        fields = {name: html.unescape(value) for name, value in re.findall(r'name="([^"]+)" value="([^"]*)"', body)}
+        assert fields["details"] == payload["details"]
+        missing_csrf = {key: value for key, value in fields.items() if key != "csrf_token"}
+        assert client.post("/", data=missing_csrf).status_code == 400
+        page = client.post("/", data=fields)
+        assert page.status_code == 200
+        assert "Showing 21-40 of 45" in page.get_data(as_text=True)
+        assert page.headers["Cache-Control"] == "no-store"
+
+
+def test_legacy_profile_urls_redirect_without_evaluation(client, monkeypatch):
+    def forbidden():
+        pytest.fail("Legacy URL must not evaluate a profile")
+
+    monkeypatch.setattr("app.routes.load_schemes", forbidden)
+    response = client.get("/?income=876543&community=BC&disability=yes&details=privacy_marker_25")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_invalid_api_profile_not_logged_or_echoed(client, caplog):
+    marker = "privacy_marker_25"
+    with caplog.at_level(logging.WARNING):
+        response = client.post("/api/recommend", json={"income": marker, "community": marker * 10})
+    assert response.status_code == 400
+    assert marker not in response.get_data(as_text=True)
+    assert marker not in caplog.text
+    assert response.get_json()["details"][0]["loc"] == ["income"]
+    assert response.headers["Cache-Control"] == "no-store"

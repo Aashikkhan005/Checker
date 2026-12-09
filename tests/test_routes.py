@@ -570,9 +570,19 @@ class TestRoutesAndHardening(unittest.TestCase):
         html1 = res1.data.decode()
         self.assertIn("Showing 1-20 of", html1)
 
-        # Request page 2 via GET with preserved form params
-        res2 = client.get(
-            "/?page_possible=2&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        # Request page 2 via POST with preserved form params
+        res2 = client.post(
+            "/",
+            data={
+                "page_possible": "2",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+                "form_type": "structured",
+            },
         )
         self.assertEqual(res2.status_code, 200)
         html2 = res2.data.decode()
@@ -582,15 +592,35 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn('value="250000"', html2)
 
         # Request out-of-range high page (e.g. page 9999) - should clamp safely to last page
-        res_high = client.get(
-            "/?page_possible=9999&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        res_high = client.post(
+            "/",
+            data={
+                "page_possible": "9999",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+                "form_type": "structured",
+            },
         )
         self.assertEqual(res_high.status_code, 200)
         self.assertIn("Possible Schemes", res_high.data.decode())
 
         # Request out-of-range negative page - should clamp safely to page 1
-        res_neg = client.get(
-            "/?page_possible=-5&age=20&income=250000&category=SC&student=yes&gender=FEMALE&state=Maharashtra&form_type=structured"
+        res_neg = client.post(
+            "/",
+            data={
+                "page_possible": "-5",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "student": "yes",
+                "gender": "FEMALE",
+                "state": "Maharashtra",
+                "form_type": "structured",
+            },
         )
         self.assertEqual(res_neg.status_code, 200)
         self.assertIn("Showing 1-20 of", res_neg.data.decode())
