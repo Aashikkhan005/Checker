@@ -7,7 +7,7 @@ name = "scheme-finder"
 version = "1.0.0"
 description = "AI-Driven Government Scheme Recommendation Engine"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "Flask>=3.0.0",
     "Flask-WTF>=1.2.0",
@@ -46,7 +46,7 @@ exclude_lines = [
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 exclude = [
     ".git",
     "__pycache__",
@@ -76,7 +76,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
