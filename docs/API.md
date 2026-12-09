@@ -1,188 +1,58 @@
-# Public REST API Documentation
+# Checker HTTP API
 
-The Government Scheme Finder provides a stateless, authenticated JSON REST API for civic technology integrators, mobile applications, and third-party portal integrations.
+The public API accepts JSON at `POST /api/recommend`. Form CSRF protection applies to the web interface. API calls are exempt and remain rate limited.
 
----
+## Paginated recommendations
 
-## Base URL
-```
-http://127.0.0.1:5000/api
-```
+Send a natural-language `query` or structured profile fields. Structured inputs include age, annual household income in INR, category, community, gender, state, education_level, and optional student, disability, bpl, minority, widow, senior_citizen, farmer and rural answers. Missing or null optional answers mean Unknown. Query input takes precedence if supplied.
 
----
+At least two of age, income, category and state must be known. Age accepts 0–120, income 0–100,000,000, and query length is limited to 1,000 characters. Unknown request keys are rejected.
 
-## 1. Scheme Recommendations Endpoint
-
-### `POST /api/recommend`
-Evaluates a citizen's profile against all 25 central government schemes using the deterministic rule engine and scores qualified schemes using the statistical ML priority ranker.
-
-- **Authentication**: None (Public Endpoint).
-- **CSRF Protection**: Exempted for programmatic clients.
-- **Content-Type**: `application/json`
-
-### Request Payloads
-
-You can submit **either** a natural language query string **or** structured demographic parameters:
-
-#### Option A: Natural Language Query (NLP)
-```json
-{
-  "query": "I am a 22-year-old female student from Maharashtra, family income 2.5 lakh, OBC category"
-}
-```
-
-#### Option B: Structured Demographic Parameters
 ```json
 {
   "age": 22,
-  "income": 250000,
-  "category": "OBC",
-  "student": true,
-  "gender": "FEMALE",
-  "state": "Maharashtra"
+  "income": 200000,
+  "page": 1,
+  "page_size": 20,
+  "include_ineligible": false
 }
 ```
 
-### Request Fields Specification
+- `page` defaults to 1 and accepts integers from 1 through 1,000,000. Requests beyond the last page clamp to the last page.
+- `page_size` defaults to 20 and accepts integers from 1 through 50.
+- `include_ineligible` defaults to false. When enabled, disqualified results follow all recommendations in the same pagination sequence.
+- Repeat the profile and pagination controls in the JSON request body for each page.
 
-| Field | Type | Required | Constraints | Description |
-| :--- | :--- | :---: | :--- | :--- |
-| `query` | string | Optional | Max 1000 chars | Freeform citizen description in English. |
-| `age` | integer | Optional | $0 \le \text{age} \le 120$ | Applicant age in years. |
-| `income` | integer | Optional | $0 \le \text{income} \le 100,000,000$ | Annual household income in Indian Rupees. |
-| `category` | string | Optional | Max 50 chars | `GENERAL`, `OBC`, `SC`, `ST`, `EWS`, or `MINORITY`. |
-| `student` | boolean | Optional | `true` or `false` | Whether currently an enrolled student. |
-| `gender` | string | Optional | `FEMALE`, `MALE`, `OTHER`, `ALL` | Candidate gender. |
-| `state` | string | Optional | Max 50 chars | Indian State or Union Territory. |
+Each response contains `eligible_schemes` and `ineligible_schemes`. Their combined length is at most `page_size`. A recommendation appears once and carries its `status`, ID, name, relevance, matched and unknown criteria, source links and application information.
 
----
+Ordering places Likely eligible before Possible, with descending independent evidence count and score within each tier. Disqualified records retain catalog order. Pages are recalculated using the current catalog and model, so a deployment or catalog update can change ordering between requests.
 
-### Successful Response Example (`200 OK`)
+The response also includes the following metadata.
 
-```json
-{
-  "status": "success",
-  "citizen_profile": {
-    "age": 22,
-    "income": 250000,
-    "category": "OBC",
-    "student": true,
-    "gender": "FEMALE",
-    "state": "Maharashtra"
-  },
-  "missing_fields": [],
-  "total_eligible": 4,
-  "total_ineligible": 21,
-  "eligible_schemes": [
-    {
-      "name": "Post Matric Scholarship for OBC Students",
-      "type": "Student Scholarship",
-      "score": 85.3,
-      "description": "Financial assistance for Other Backward Classes students pursuing post-matriculation courses across universities and colleges.",
-      "official_url": "https://socialjustice.gov.in",
-      "required_documents": [
-        "OBC-NCL Certificate",
-        "Income Certificate",
-        "Aadhaar Card",
-        "Admission Receipt"
-      ],
-      "matched_criteria": [
-        "Age 22 satisfies age requirement (15 to 30 years)",
-        "Income ₹250,000 is within ceiling of ₹250,000",
-        "Category 'OBC' qualifies for scheme reservation",
-        "Enrolled student status verified",
-        "Open to all genders",
-        "Applicable across all Indian States & UTs"
-      ]
-    },
-    {
-      "name": "Central Sector Scheme of Scholarship for College and University Students (PM-USP)",
-      "type": "Student Scholarship",
-      "score": 81.2,
-      "description": "Financial assistance from Department of Higher Education for meritorious students scoring above 80th percentile in Class 12 pursuing regular degree courses.",
-      "official_url": "https://scholarships.gov.in",
-      "required_documents": [
-        "12th Marksheet",
-        "Aadhaar Card",
-        "Income Certificate",
-        "College Admission Proof"
-      ],
-      "matched_criteria": [
-        "Age 22 satisfies age requirement (17 to 25 years)",
-        "Income ₹250,000 is within ceiling of ₹450,000",
-        "Open to all demographic categories",
-        "Enrolled student status verified",
-        "Open to all genders",
-        "Applicable across all Indian States & UTs"
-      ]
-    }
-  ],
-  "ineligible_schemes": [
-    {
-      "name": "Begum Hazrat Mahal National Scholarship",
-      "type": "Student Scholarship",
-      "official_url": "https://bhmnsma.gov.in",
-      "disqualification_reasons": [
-        "Age 22 exceeds maximum limit of 20 years",
-        "Income ₹250,000 exceeds maximum threshold of ₹200,000",
-        "Category 'OBC' is not eligible (Eligible: MINORITY)"
-      ],
-      "matched_criteria": [
-        "Enrolled student status verified",
-        "Gender 'FEMALE' satisfies scheme criteria",
-        "Applicable across all Indian States & UTs"
-      ]
-    }
-  ]
-}
-```
+| Field | Meaning |
+| --- | --- |
+| page, page_size | Effective page and requested maximum records |
+| total_items, total_pages, has_next | Pagination across all selected tiers |
+| total_eligible | All Likely eligible plus Possible records |
+| likely_eligible_count, possible_count | Catalog-wide counts after profile evaluation |
+| total_ineligible, not_eligible_count | Disqualified count, even when detail is excluded |
+| citizen_profile, missing_fields | Evaluated profile and missing input notices |
 
----
+An empty result has page 1, total_pages 1, total_items 0, has_next false and empty result lists. Counts describe the entire evaluated result set, while detail arrays describe the current page.
 
-### Error Responses
+## Migration from unbounded responses
 
-#### 400 Bad Request (Validation Failure)
-Returned when payload violates schema constraints (e.g. query length > 1,000 chars, invalid types):
-```json
-{
-  "error": "Validation Error",
-  "message": "Invalid request parameters.",
-  "details": [
-    {
-      "type": "less_than_equal",
-      "loc": ["age"],
-      "msg": "Input should be less than or equal to 120",
-      "input": 150
-    }
-  ]
-}
-```
+This change removes the duplicated `likely_eligible_schemes`, `possible_schemes`, `likely_eligible` and `possible` arrays. Clients should read `eligible_schemes` and group its items by `status`. Follow `has_next` and increment `page` to retrieve further results. Opt-in ineligible details also require pagination. The server-rendered frontend uses its own POST pagination.
 
-#### 400 Bad Request (Missing JSON Content-Type)
-```json
-{
-  "error": "Bad Request",
-  "message": "Content-Type must be application/json"
-}
-```
+## Errors and privacy
 
----
+- HTTP 400 indicates invalid JSON, content type, fields or pagination bounds. Validation details identify field locations and error types.
+- HTTP 413 indicates a request body above the configured limit.
+- HTTP 422 indicates insufficient profile information.
+- HTTP 429 indicates a rate limit.
 
-## 2. Health & Diagnostics Endpoint
+Profile responses carry `Cache-Control: no-store`. Submit profiles in request bodies. Avoid logging request bodies in API clients or reverse proxies.
 
-### `GET /health`
-Returns system diagnostics, model availability, and scheme catalog size.
+## Health
 
-- **Status Code**: `200 OK`
-- **Response**:
-```json
-{
-  "service": "scheme_finder",
-  "status": "healthy",
-  "timestamp": "2026-11-17T07:15:22.123456+00:00",
-  "model_loaded": true,
-  "model_version": "1.0.0",
-  "schemes_catalog_count": 25
-}
-```
-
+`GET /health` reports service status, timestamp, model availability/version, catalog count and snapshot month. A missing model uses heuristic scoring. Health currently reports HTTP 200 even if catalog loading fails, with count 0 and a null snapshot.

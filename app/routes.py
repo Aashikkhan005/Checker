@@ -745,26 +745,24 @@ def api_recommend() -> Any:
             unknown_criteria=r.unknown_reasons,
         )
 
-    likely_items = [to_api_result(r) for r in scored_likely]
-    possible_items = [to_api_result(r) for r in scored_possible]
-    eligible_items = likely_items + possible_items
-
-    not_eligible_count = len(not_eligible_res)
-
+    ordered_results = scored_likely + scored_possible
     if req.include_ineligible:
-        ineligible_items = [
-            IneligibleSchemeItem(
-                id=r.scheme.id,
-                name=r.scheme.name,
-                type=r.scheme.type,
-                official_url=sanitize_url(r.scheme.official_url) or "",
-                disqualification_reasons=r.failed_reasons,
-                matched_criteria=r.matched_reasons,
-            )
-            for r in not_eligible_res
-        ]
-    else:
-        ineligible_items = []
+        ordered_results += not_eligible_res
+    page_results, pagination = paginate_items(ordered_results, req.page, req.page_size)
+    eligible_items = [to_api_result(r) for r in page_results if r.is_eligible]
+    ineligible_items = [
+        IneligibleSchemeItem(
+            id=r.scheme.id,
+            name=r.scheme.name,
+            type=r.scheme.type,
+            official_url=sanitize_url(r.scheme.official_url) or "",
+            disqualification_reasons=r.failed_reasons,
+            matched_criteria=r.matched_reasons,
+        )
+        for r in page_results
+        if not r.is_eligible
+    ]
+    not_eligible_count = len(not_eligible_res)
 
     response_data = RecommendationResponse(
         status="success",
@@ -779,15 +777,16 @@ def api_recommend() -> Any:
             "state": user.state,
         },
         missing_fields=missing_fields,
-        total_eligible=len(eligible_items),
+        page=pagination["page"],
+        page_size=req.page_size,
+        total_items=pagination["total_items"],
+        total_pages=pagination["total_pages"],
+        has_next=pagination["has_next"],
+        total_eligible=len(scored_likely) + len(scored_possible),
         total_ineligible=not_eligible_count,
-        likely_eligible_count=len(likely_items),
-        possible_count=len(possible_items),
+        likely_eligible_count=len(scored_likely),
+        possible_count=len(scored_possible),
         not_eligible_count=not_eligible_count,
-        likely_eligible_schemes=likely_items,
-        possible_schemes=possible_items,
-        likely_eligible=likely_items,
-        possible=possible_items,
         eligible_schemes=eligible_items,
         ineligible_schemes=ineligible_items,
     )

@@ -163,7 +163,9 @@ class RecommendationRequest(BaseModel):
     state: str | None = Field(default=None, max_length=50, description="State or Union Territory of residence")
     disability: bool | None = Field(default=None, description="Whether candidate has a benchmark disability")
     bpl: bool | None = Field(default=None, description="Whether candidate belongs to a BPL family")
-    minority: bool | None = Field(default=None, description="Whether candidate belongs to a notified minority community")
+    minority: bool | None = Field(
+        default=None, description="Whether candidate belongs to a notified minority community"
+    )
     widow: bool | None = Field(default=None, description="Whether candidate is a widow or destitute woman")
     senior_citizen: bool | None = Field(default=None, description="Whether candidate is a senior citizen")
     farmer: bool | None = Field(default=None, description="Whether candidate is a farmer or agricultural worker")
@@ -173,6 +175,8 @@ class RecommendationRequest(BaseModel):
         max_length=50,
         description="Current or highest education level (e.g. School (up to 10th), Higher secondary (11th-12th), ITI/Diploma, Undergraduate, Postgraduate, PhD, Not studying)",
     )
+    page: int = Field(default=1, ge=1, le=1_000_000, strict=True)
+    page_size: int = Field(default=20, ge=1, le=50, strict=True)
     include_ineligible: bool = Field(
         default=False,
         description="Whether to include disqualified schemes list in response",
@@ -232,14 +236,15 @@ class RecommendationResponse(BaseModel):
     status: str
     citizen_profile: dict[str, Any]
     missing_fields: list[str]
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+    has_next: bool
     total_eligible: int
     total_ineligible: int
     likely_eligible_count: int = 0
     possible_count: int = 0
     not_eligible_count: int = 0
-    likely_eligible_schemes: list[SchemeResultItem] = Field(default_factory=list)
-    possible_schemes: list[SchemeResultItem] = Field(default_factory=list)
-    likely_eligible: list[SchemeResultItem] = Field(default_factory=list)
-    possible: list[SchemeResultItem] = Field(default_factory=list)
     eligible_schemes: list[SchemeResultItem] = Field(default_factory=list)
     ineligible_schemes: list[IneligibleSchemeItem] = Field(default_factory=list)

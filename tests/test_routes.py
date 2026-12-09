@@ -197,8 +197,9 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertGreater(data["total_eligible"], 0)
         self.assertGreater(data["likely_eligible_count"], 0)
         self.assertGreater(data["possible_count"], 0)
-        self.assertIsInstance(data["likely_eligible"], list)
-        self.assertIsInstance(data["possible"], list)
+        self.assertNotIn("likely_eligible", data)
+        self.assertNotIn("possible", data)
+        self.assertLessEqual(len(data["eligible_schemes"]), data["page_size"])
         self.assertIsInstance(data["eligible_schemes"], list)
 
     def test_api_recommend_structured_payload(self):
@@ -219,8 +220,9 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertGreater(data["total_eligible"], 0)
         self.assertGreater(data["likely_eligible_count"], 0)
         self.assertGreater(data["possible_count"], 0)
-        self.assertIsInstance(data["likely_eligible"], list)
-        self.assertIsInstance(data["possible"], list)
+        self.assertNotIn("likely_eligible", data)
+        self.assertNotIn("possible", data)
+        self.assertLessEqual(len(data["eligible_schemes"]), data["page_size"])
         self.assertGreater(data["total_eligible"], 0)
 
     def test_api_recommend_structured_missing_fields(self):
@@ -805,7 +807,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertNotIn('id="toggle-possible-btn"', html)
 
     def test_api_recommend_ineligible_flag_and_response_fields(self):
-        """Ensure /api/recommend returns likely_eligible_schemes, possible_schemes, 3 group counts, and conditional ineligible list."""
+        """Verify catalog-wide group counts and bounded opt-in disqualified details."""
         # 1. include_ineligible default (False)
         payload_default = {
             "age": 20,
@@ -818,12 +820,10 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(res_default.status_code, 200)
         data_default = res_default.get_json()
         self.assertEqual(data_default["status"], "success")
-        self.assertIn("likely_eligible_schemes", data_default)
-        self.assertIn("possible_schemes", data_default)
-        self.assertIsInstance(data_default["likely_eligible_schemes"], list)
-        self.assertIsInstance(data_default["possible_schemes"], list)
-        self.assertGreater(len(data_default["likely_eligible_schemes"]), 0)
-        self.assertGreater(len(data_default["possible_schemes"]), 0)
+        self.assertIsInstance(data_default["eligible_schemes"], list)
+        self.assertEqual(len(data_default["eligible_schemes"]), 20)
+        self.assertNotIn("likely_eligible_schemes", data_default)
+        self.assertNotIn("possible_schemes", data_default)
 
         # Three group counts
         self.assertIn("likely_eligible_count", data_default)
@@ -840,15 +840,15 @@ class TestRoutesAndHardening(unittest.TestCase):
         payload_with_ineligible = {
             **payload_default,
             "include_ineligible": True,
+            "page": 1000000,
         }
         res_with_ineligible = self.client.post("/api/recommend", json=payload_with_ineligible)
         self.assertEqual(res_with_ineligible.status_code, 200)
         data_with_ineligible = res_with_ineligible.get_json()
         self.assertGreater(len(data_with_ineligible["ineligible_schemes"]), 0)
-        self.assertEqual(
-            len(data_with_ineligible["ineligible_schemes"]),
-            data_with_ineligible["not_eligible_count"],
-        )
+        self.assertLessEqual(len(data_with_ineligible["ineligible_schemes"]), 20)
+        self.assertEqual(data_with_ineligible["page"], data_with_ineligible["total_pages"])
+        self.assertEqual(data_with_ineligible["not_eligible_count"], data_default["not_eligible_count"])
 
     def test_hero_text_and_no_ai_or_verified_wording(self):
         """Ensure hero text matches new copy and user-facing text contains no AI or verified wording."""
@@ -1018,3 +1018,57 @@ class TestRoutesAndHardening(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_api_pagination_preserves_order_and_bounds():
+    from app.models import Scheme
+
+    app = create_app()
+    app.config["RATELIMIT_ENABLED"] = False
+    client = app.test_client()
+    schemes = [Scheme(id=f"grant-{i}", name=f"Grant {i}", min_age=18, max_income=300000) for i in range(23)]
+    with patch("app.routes.load_schemes", return_value=schemes):
+        ids = []
+        for page in range(1, 6):
+            response = client.post("/api/recommend", json={"age": 22, "income": 200000, "page_size": 5, "page": page})
+            assert response.status_code == 200
+            data = response.get_json()
+            assert data["total_items"] == data["total_eligible"] == 23
+            assert data["total_pages"] == 5
+            assert data["has_next"] is (page < 5)
+            items = data["eligible_schemes"] + data["ineligible_schemes"]
+            assert len(items) <= 5
+            ids.extend(item["id"] for item in items)
+            for alias in ("likely_eligible", "possible", "likely_eligible_schemes", "possible_schemes"):
+                assert alias not in data
+        assert ids == [scheme.id for scheme in schemes]
+        for invalid in ({"page_size": 0}, {"page_size": 51}, {"page": 0}, {"page": -1}, {"page_size": True}):
+            assert client.post("/api/recommend", json={"age": 22, "income": 200000, **invalid}).status_code == 400
+        with patch("app.routes.load_schemes", return_value=[]):
+            empty = client.post("/api/recommend", json={"age": 22, "income": 200000}).get_json()
+            assert empty["total_items"] == 0
+            assert empty["eligible_schemes"] == []
+            assert empty["page"] == 1
+            assert empty["has_next"] is False
+
+
+def test_api_page_budget_includes_disqualified_records():
+    from app.models import Scheme
+
+    app = create_app()
+    client = app.test_client()
+    schemes = [
+        Scheme(id="match", name="Grant", min_age=18, max_income=300000),
+        Scheme(id="maybe", name="Other grant"),
+        Scheme(id="excluded", name="Closed grant", status="closed"),
+    ]
+    with patch("app.routes.load_schemes", return_value=schemes):
+        payload = {"age": 22, "income": 200000, "page_size": 2, "include_ineligible": True}
+        first = client.post("/api/recommend", json=payload).get_json()
+        second = client.post("/api/recommend", json={**payload, "page": 2}).get_json()
+        assert first["total_items"] == second["total_items"] == 3
+        assert [item["id"] for item in first["eligible_schemes"]] == ["match", "maybe"]
+        assert first["ineligible_schemes"] == []
+        assert second["eligible_schemes"] == []
+        assert [item["id"] for item in second["ineligible_schemes"]] == ["excluded"]
+        assert second["has_next"] is False
