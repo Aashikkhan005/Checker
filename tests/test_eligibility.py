@@ -1273,3 +1273,55 @@ def test_unrestricted_rules_add_no_evidence_with_known_answers():
     assert result.concrete_matches == 0
     assert result.matched_reasons == []
     assert result.status == "Possible"
+
+
+@pytest.mark.parametrize(
+    ("widow", "farmer", "student", "expected"),
+    [
+        (True, False, False, "Likely eligible"),
+        (False, True, True, "Likely eligible"),
+        (False, True, False, "Not eligible"),
+        (False, None, True, "Possible"),
+        (False, False, True, "Not eligible"),
+    ],
+)
+def test_alternative_paths_keep_conjunctions(widow, farmer, student, expected):
+    scheme = Scheme(name="Grant", min_age=18, eligibility_text="Applicant must be a widow or a farmer and a student.")
+    result = evaluate_scheme(UserProfile(age=25, widow=widow, farmer=farmer, student=student), scheme)
+    assert result.status == expected
+
+
+def test_alternative_does_not_override_mandatory_requirements():
+    user = UserProfile(age=25, widow=True, farmer=False, bpl=False, income=500_000)
+    for criteria in (
+        {"bpl_required": True},
+        {"max_income": 100_000},
+        {"eligibility_text": "Must be a widow or a farmer. Must be a farmer."},
+    ):
+        scheme = Scheme(name="Grant", min_age=18, **({"eligibility_text": "Must be a widow or a farmer."} | criteria))
+        assert evaluate_scheme(user, scheme).status == "Not eligible"
+
+
+def test_alternative_evidence_is_counted_once():
+    scheme = Scheme(name="Grant", eligibility_text="Must be a widow or a farmer. Must be a widow or a student.")
+    result = evaluate_scheme(UserProfile(widow=True), scheme)
+    assert result.concrete_matches == 1
+    assert result.status == "Possible"
+
+
+def test_unrepresented_alternative_remains_unknown():
+    scheme = Scheme(name="Grant", min_age=65, eligibility_text="Must be a non-pensioner ESM or his widow.")
+    result = evaluate_scheme(UserProfile(age=70, widow=False), scheme)
+    assert result.status == "Possible"
+    assert result.failed_reasons == []
+
+
+def test_retirement_alternative_does_not_override_income():
+    scheme = Scheme(
+        name="Senior citizen savings",
+        min_age=60,
+        max_income=100_000,
+        eligibility_text="Retirees in the age bracket of 55-60 years who opted for VRS.",
+    )
+    assert evaluate_scheme(UserProfile(age=58, income=50_000), scheme).status == "Possible"
+    assert evaluate_scheme(UserProfile(age=58, income=200_000), scheme).status == "Not eligible"

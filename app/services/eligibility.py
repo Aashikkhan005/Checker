@@ -1132,6 +1132,53 @@ def is_scheme_for_user_state(scheme: Scheme, user_state: str | None) -> bool:
     return bool(scheme.state and scheme.state.strip().upper() == user_st)
 
 
+def parse_qualification_paths(text: str | None) -> list[list[list[str]]]:
+    """Parse explicit 'must be X or Y' sentences, retaining AND within each path.
+
+    Unsupported atoms remain unresolved. Parenthesized expressions are left for
+    source review rather than flattened.
+    """
+    groups = []
+    for match in re.finditer(r"\bmust be\s+([^.!\n]+)", text or "", re.IGNORECASE):
+        clause = match.group(1).strip().lower()
+        if not re.search(r"\bor\b", clause):
+            continue
+        if "(" in clause or ")" in clause:
+            groups.append([[clause]])
+            continue
+        groups.append(
+            [
+                [re.sub(r"^(?:a|an)\s+", "", atom.strip()) for atom in re.split(r"\s+and\s+", path)]
+                for path in re.split(r"\s+or\s+", clause)
+            ]
+        )
+    return groups
+
+
+QUALIFICATION_FIELDS = {
+    "widow": "widow",
+    "farmer": "farmer",
+    "student": "student",
+    "disabled": "disability",
+    "person with a disability": "disability",
+    "bpl": "bpl",
+    "below poverty line": "bpl",
+    "minority": "minority",
+}
+
+
+def evaluate_qualification_paths(paths: list[list[str]], user: UserProfile) -> tuple[str, set[str]]:
+    """Use three-valued AND within a path and OR across complete paths."""
+    unresolved = False
+    for path in paths:
+        values = [getattr(user, QUALIFICATION_FIELDS.get(atom, ""), None) for atom in path]
+        if all(value is True for value in values):
+            return "passed", {QUALIFICATION_FIELDS[atom] for atom in path}
+        if not any(value is False for value in values):
+            unresolved = True
+    return ("unknown" if unresolved else "failed"), set()
+
+
 class RuleEngine:
     """Configurable pipeline that evaluates multiple eligibility rules."""
 
@@ -1225,7 +1272,15 @@ class RuleEngine:
                 return "age"
             if 16 <= user.age <= 17 and user.education_level == "Higher secondary (11th-12th)":
                 return "age"
-        return rule.name
+        fields = {
+            StudentRule: "student",
+            DisabilityRule: "disability",
+            BplRule: "bpl",
+            WidowRule: "widow",
+            FarmerRule: "farmer",
+            MinorityRule: "minority",
+        }
+        return fields.get(type(rule), rule.name)
 
     @staticmethod
     def _has_blank_restriction(user: UserProfile, scheme: Scheme) -> bool:
@@ -1270,8 +1325,76 @@ class RuleEngine:
         evidence: set[str] = set()
         missing_answer = False
 
+        groups = parse_qualification_paths(scheme.eligibility_text)
+        alternative_fields = set()
+        for paths in groups:
+            for path in paths:
+                for atom in path:
+                    field = QUALIFICATION_FIELDS.get(atom)
+                    if field:
+                        alternative_fields.add(field)
+                    # Relationship-qualified widow paths require further information.
+                    if "widow" in atom:
+                        alternative_fields.add("widow")
+            status, facts = evaluate_qualification_paths(paths, user)
+            description = " or ".join(" and ".join(path) for path in paths)
+            if status == "passed":
+                matched_reasons.append(f"Qualification path satisfied: {description}")
+                evidence.update(facts)
+            elif status == "failed":
+                failed_reasons.append(f"No qualification path satisfied: {description}")
+            else:
+                unknown_reasons.append(f"Qualification path needs confirmation: {description}")
+                missing_answer = True
+
+        field_rules = {
+            WidowRule: "widow",
+            FarmerRule: "farmer",
+            StudentRule: "student",
+            DisabilityRule: "disability",
+            BplRule: "bpl",
+            MinorityRule: "minority",
+        }
+        mandatory = {
+            "student": scheme.student_required is True,
+            "disability": scheme.disability_required,
+            "bpl": scheme.bpl_required,
+            "minority": "MINORITY" in [c.upper() for c in scheme.categories],
+        }
         for rule in self.rules:
+            field = field_rules.get(type(rule))
+            remaining_text = re.sub(
+                r"\bmust be\s+[^.!\n]+",
+                lambda match: "" if re.search(r"\bor\b", match[0], re.IGNORECASE) else match[0],
+                scheme.eligibility_text or "",
+                flags=re.IGNORECASE,
+            )
+            separately_required = field and any(
+                QUALIFICATION_FIELDS[atom] == field
+                and re.search(
+                    rf"\b(?:must|requires?|required)\b[^.!\n]*\b{re.escape(atom)}\b", remaining_text, re.IGNORECASE
+                )
+                for atom in QUALIFICATION_FIELDS
+            )
+            if field in alternative_fields and not mandatory.get(field, False) and not separately_required:
+                continue
             res = rule.evaluate(user, scheme)
+            if (
+                isinstance(rule, (AgeRule, SeniorCitizenRule))
+                and res.failed
+                and user.age is not None
+                and scheme.min_age is not None
+                and user.age < scheme.min_age
+                and re.search(
+                    r"\bretirees?\b.*?\b(?:age bracket|above)\b", scheme.eligibility_text or "", re.IGNORECASE
+                )
+            ):
+                res = RuleEvaluation(
+                    rule.name,
+                    "unknown",
+                    "Retirement alternative requires confirmation of age and retirement conditions",
+                    missing_answer=True,
+                )
             if res.status == "passed":
                 # Only concrete matches are recorded under matched_reasons
                 if self._is_concrete_match(rule, scheme, user):
