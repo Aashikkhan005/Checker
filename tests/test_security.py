@@ -198,7 +198,7 @@ def test_security_headers_present_on_response(client) -> None:
     assert "frame-ancestors 'none'" in csp
     assert headers.get("X-Content-Type-Options") == "nosniff"
     assert headers.get("X-Frame-Options") == "DENY"
-    assert headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert headers.get("Referrer-Policy") == "no-referrer"
 
     # Verify Permissions-Policy is set explicitly without unrecognised browsing-topics
     perm_policy = headers.get("Permissions-Policy", "")
