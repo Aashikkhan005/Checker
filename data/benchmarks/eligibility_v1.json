@@ -1,0 +1,275 @@
+{
+  "benchmark_version": "1.0",
+  "label_origin": "Fictional profiles manually specified from official sources; no synthetic labels, model scores or engine outputs used.",
+  "scope": "Source-snapshot entry eligibility, not administrative approval or ranking relevance.",
+  "sources": {
+    "ladakh_ignoaps": {
+      "url": "https://helphub.ladakh.gov.in/landing/pension",
+      "publisher": "Social Welfare & Tribal Welfare Department, UT Ladakh",
+      "accessed_on": "2026-12-10",
+      "effective_snapshot": "Live page accessed 2026-12-10; publication date unavailable",
+      "locator": "IGNOAPS: Eligibility and Required Documents",
+      "evidence": "Applicants must be at least 60 and belong to a BPL household. Listed documents include photograph, Aadhaar, BPL ration card and bank details."
+    },
+    "post_scss_2024": {
+      "url": "https://www.indiapost.gov.in/api/documents/file/103pg0i2m4g701grd3jv2e3da860fhn10sjr80fiob3ennq01gju3mn7q07234",
+      "publisher": "Department of Posts",
+      "accessed_on": "2026-12-10",
+      "effective_snapshot": "E-book version 2.0, dated 2024-10-07; historical criteria snapshot",
+      "locator": "Printed pages 13\u201314: Eligibility, documents and special features",
+      "evidence": "Age-based entry and retired-civilian entry are alternatives. Civilians over 55 and under 60 must invest within three months of retirement benefits. NRIs are excluded. Deposits use multiples of INR 1,000, with aggregate ceiling INR 30 lakh. Identity and retirement documents are required."
+    }
+  },
+  "scored_case_ids": [
+    "pension_age_boundary",
+    "pension_under_age",
+    "pension_not_bpl",
+    "savings_senior",
+    "savings_retired_civilian",
+    "savings_alternative_nri"
+  ],
+  "cases": [
+    {
+      "case_id": "pension_age_boundary",
+      "citizen_id": "pension_age_boundary",
+      "scheme_id": "nsap-ignoaps",
+      "applicant_inputs": {
+        "age": 60,
+        "state": "Ladakh",
+        "bpl": true
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "resident_in": "Ladakh",
+        "photograph_aadhaar_bank_details_available": true,
+        "bpl_ration_card_available": true
+      },
+      "expected_outcome": "eligible",
+      "source_id": "ladakh_ignoaps",
+      "source_url": "https://helphub.ladakh.gov.in/landing/pension",
+      "evidence": "Age threshold and BPL condition both met.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "pension",
+        "mandatory_constraint"
+      ]
+    },
+    {
+      "case_id": "pension_under_age",
+      "citizen_id": "pension_under_age",
+      "scheme_id": "nsap-ignoaps",
+      "applicant_inputs": {
+        "age": 59,
+        "state": "Ladakh",
+        "bpl": true
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "resident_in": "Ladakh",
+        "photograph_aadhaar_bank_details_available": true,
+        "bpl_ration_card_available": true
+      },
+      "expected_outcome": "ineligible",
+      "source_id": "ladakh_ignoaps",
+      "source_url": "https://helphub.ladakh.gov.in/landing/pension",
+      "evidence": "BPL alone cannot satisfy the minimum age.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "pension",
+        "mandatory_constraint"
+      ]
+    },
+    {
+      "case_id": "pension_not_bpl",
+      "citizen_id": "pension_not_bpl",
+      "scheme_id": "nsap-ignoaps",
+      "applicant_inputs": {
+        "age": 70,
+        "state": "Ladakh",
+        "bpl": false
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "resident_in": "Ladakh",
+        "photograph_aadhaar_bank_details_available": true,
+        "bpl_ration_card_available": false
+      },
+      "expected_outcome": "ineligible",
+      "source_id": "ladakh_ignoaps",
+      "source_url": "https://helphub.ladakh.gov.in/landing/pension",
+      "evidence": "Age alone cannot satisfy the mandatory BPL condition.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "pension",
+        "mandatory_constraint"
+      ]
+    },
+    {
+      "case_id": "pension_bpl_unknown",
+      "citizen_id": "pension_bpl_unknown",
+      "scheme_id": "nsap-ignoaps",
+      "applicant_inputs": {
+        "age": 70,
+        "state": "Ladakh",
+        "bpl": null
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "resident_in": "Ladakh",
+        "photograph_aadhaar_bank_details_available": true,
+        "bpl_ration_card_available": null
+      },
+      "expected_outcome": "unknown",
+      "source_id": "ladakh_ignoaps",
+      "source_url": "https://helphub.ladakh.gov.in/landing/pension",
+      "evidence": "BPL answer and supporting ration card are unconfirmed.",
+      "review_status": "pending_review",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": "BPL answer and supporting ration card are unconfirmed.",
+      "tags": [
+        "pension",
+        "missing_information"
+      ]
+    },
+    {
+      "case_id": "savings_senior",
+      "citizen_id": "savings_senior",
+      "scheme_id": "scss",
+      "applicant_inputs": {
+        "age": 65,
+        "state": "Tamil Nadu"
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "non_resident_indian": false,
+        "account_type": "individual",
+        "deposit_inr": 10000,
+        "existing_scss_balance_inr": 0,
+        "identity_documents_available": true,
+        "retired_civilian": false,
+        "retirement_benefits_inr": 100000,
+        "days_since_benefits_received": 10,
+        "retirement_certificate_available": false
+      },
+      "expected_outcome": "eligible",
+      "source_id": "post_scss_2024",
+      "source_url": "https://www.indiapost.gov.in/api/documents/file/103pg0i2m4g701grd3jv2e3da860fhn10sjr80fiob3ennq01gju3mn7q07234",
+      "evidence": "The senior age path applies without requiring civilian retirement.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "age_path"
+      ]
+    },
+    {
+      "case_id": "savings_retired_civilian",
+      "citizen_id": "savings_retired_civilian",
+      "scheme_id": "scss",
+      "applicant_inputs": {
+        "age": 58,
+        "state": "Tamil Nadu"
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "non_resident_indian": false,
+        "account_type": "individual",
+        "deposit_inr": 10000,
+        "existing_scss_balance_inr": 0,
+        "identity_documents_available": true,
+        "retired_civilian": true,
+        "retirement_benefits_inr": 100000,
+        "days_since_benefits_received": 10,
+        "retirement_certificate_available": true
+      },
+      "expected_outcome": "eligible",
+      "source_id": "post_scss_2024",
+      "source_url": "https://www.indiapost.gov.in/api/documents/file/103pg0i2m4g701grd3jv2e3da860fhn10sjr80fiob3ennq01gju3mn7q07234",
+      "evidence": "Retired civilian alternative applies; investment is within the allowed window.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "alternative_pathway"
+      ]
+    },
+    {
+      "case_id": "savings_alternative_nri",
+      "citizen_id": "savings_alternative_nri",
+      "scheme_id": "scss",
+      "applicant_inputs": {
+        "age": 58,
+        "state": null
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "non_resident_indian": true,
+        "account_type": "individual",
+        "deposit_inr": 10000,
+        "existing_scss_balance_inr": 0,
+        "identity_documents_available": true,
+        "retired_civilian": true,
+        "retirement_benefits_inr": 100000,
+        "days_since_benefits_received": 10,
+        "retirement_certificate_available": true
+      },
+      "expected_outcome": "ineligible",
+      "source_id": "post_scss_2024",
+      "source_url": "https://www.indiapost.gov.in/api/documents/file/103pg0i2m4g701grd3jv2e3da860fhn10sjr80fiob3ennq01gju3mn7q07234",
+      "evidence": "The retirement alternative cannot override the NRI exclusion.",
+      "review_status": "reviewed",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": null,
+      "tags": [
+        "alternative_pathway",
+        "mandatory_constraint"
+      ]
+    },
+    {
+      "case_id": "savings_retirement_unknown",
+      "citizen_id": "savings_retirement_unknown",
+      "scheme_id": "scss",
+      "applicant_inputs": {
+        "age": 58,
+        "state": "Tamil Nadu"
+      },
+      "additional_facts": {
+        "citizenship": "Indian",
+        "non_resident_indian": false,
+        "account_type": "individual",
+        "deposit_inr": 10000,
+        "existing_scss_balance_inr": 0,
+        "identity_documents_available": true,
+        "retired_civilian": null,
+        "retirement_benefits_inr": 100000,
+        "days_since_benefits_received": null,
+        "retirement_certificate_available": null
+      },
+      "expected_outcome": "unknown",
+      "source_id": "post_scss_2024",
+      "source_url": "https://www.indiapost.gov.in/api/documents/file/103pg0i2m4g701grd3jv2e3da860fhn10sjr80fiob3ennq01gju3mn7q07234",
+      "evidence": "Retirement qualification and investment timing need confirmation.",
+      "review_status": "pending_review",
+      "reviewer": "AI source inspection; no independent human review",
+      "reviewed_on": "2026-12-10",
+      "pending_reason": "Retirement qualification and investment timing need confirmation.",
+      "tags": [
+        "alternative_pathway",
+        "missing_information"
+      ]
+    }
+  ]
+}
