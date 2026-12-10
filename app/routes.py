@@ -137,7 +137,7 @@ def health_check() -> Any:
         {
             "status": "healthy",
             "service": "scheme_finder",
-            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
             "model_loaded": default_scorer.model is not None,
             "model_version": default_scorer.metadata.get("version", "1.0.0"),
             "schemes_catalog_count": schemes_count,

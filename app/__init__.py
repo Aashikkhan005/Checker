@@ -224,8 +224,8 @@ def create_app(cfg: Config | None = None) -> Flask:
         "camera": "()",
         "microphone": "()",
     }
-   
-    
+
+
 
     Talisman(
         app,

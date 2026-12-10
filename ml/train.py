@@ -228,7 +228,7 @@ def train_and_evaluate(
     metrics = {
         "model_name": "SchemeMatchConfidenceRanker",
         "version": "1.0.0",
-        "training_date": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "training_date": datetime.datetime.now(datetime.UTC).isoformat(),
         "algorithm": "LogisticRegression (with StandardScaler)",
         "dataset": {
             "type": "synthetic_procedural",
