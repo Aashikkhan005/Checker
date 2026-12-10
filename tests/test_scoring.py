@@ -175,13 +175,22 @@ def test_category_targeted_explicitly_targeted_and_unknown_user():
 def test_feature_version_compatibility_protection(tmp_path: Path, sample_user, sample_scheme):
     """Verify compatible metadata loads model, while incompatible or missing metadata uses heuristic fallback."""
     import json
-    import shutil
 
-    from app.config import config
+    import joblib
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
     from app.services.scoring import FEATURE_VERSION
 
+    rng = np.random.default_rng(42)
+    x_train = rng.normal(size=(20, len(FEATURE_NAMES)))
+    y_train = np.array([0, 1] * 10)
+    pipeline = Pipeline([("scaler", StandardScaler()), ("clf", LogisticRegression())])
+    pipeline.fit(x_train, y_train)
+
     model_copy = tmp_path / "model.joblib"
-    shutil.copyfile(config.MODEL_PATH, model_copy)
+    joblib.dump(pipeline, model_copy)
 
     # 1. Compatible metadata loads the model
     compat_meta = tmp_path / "compat_meta.json"
