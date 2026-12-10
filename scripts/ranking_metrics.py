@@ -84,7 +84,7 @@ def validate_holdouts(citizen_groups, scheme_groups):
     for label, groups in (("citizen", citizen_groups), ("scheme", scheme_groups)):
         if set(groups) != {"train", "development", "test"}:
             raise ValueError(f"{label}: require train/development/test")
-        seen = set()
+        seen: set[str] = set()
         for partition, ids in groups.items():
             if not ids or len(ids) != len(set(ids)) or seen.intersection(ids):
                 raise ValueError(f"{label}: empty, duplicate or overlapping {partition} groups")
