@@ -4,49 +4,106 @@
     "name": "Fellowship for the Post-Graduate Students in Various Faculties Various Faculties of Sardarkrushinagar Dantiwada Agricultural University",
     "official_url": "https://www.myscheme.gov.in/schemes/fpgsdau",
     "apply_url": "https://mariyojana.gujarat.gov.in/Schemeatoz.aspx",
+    "official_sources": [
+      "https://www.myscheme.gov.in/schemes/fpgsdau",
+      "https://mariyojana.gujarat.gov.in/Schemeatoz.aspx"
+    ],
     "verified": false,
     "last_verified": null,
-    "review_status": "pending_official_check",
-    "pending_checks": ["eligibility", "benefits", "application_status"]
+    "research_date": "2026-12-09",
+    "review_status": "partially_verified",
+    "confirmed_eligibility": "Full-time Master's or Ph.D. students at SDAU (Gujarat), age <= 28, first-class qualifying degree from a Gujarat State Agricultural University, minimum 7.5 OGPA, not receiving other government fellowships or in-service.",
+    "confirmed_benefits": "₹5,000/month fellowship for 2 years (Master's) or 3 years (Ph.D.), up to 4 fellowships per faculty annually.",
+    "unresolved_questions": [
+      "Whether offline applications through SDAU Registrar are currently open for the 2026-27 academic cycle."
+    ],
+    "flags": [],
+    "pending_checks": ["application_status"]
   },
   {
     "id": "ifticmwstc",
     "name": "Incentive For The Intra Caste Marriage within Scheduled Tribe Community",
     "official_url": "https://www.myscheme.gov.in/schemes/ifticmwstc",
     "apply_url": "https://twd.karnataka.gov.in/",
+    "official_sources": [
+      "https://www.myscheme.gov.in/schemes/ifticmwstc",
+      "https://twd.karnataka.gov.in/"
+    ],
     "verified": false,
     "last_verified": null,
-    "review_status": "pending_official_check",
-    "pending_checks": ["eligibility", "benefits", "application_status"]
+    "research_date": "2026-12-09",
+    "review_status": "partially_verified",
+    "confirmed_eligibility": "Both spouses must belong to different Scheduled Tribe (ST) sub-castes, reside in Karnataka, have married on or after 1 April 2018, and apply within one year of marriage.",
+    "confirmed_benefits": "Financial incentive of ₹2,00,000 per eligible couple (₹1,50,000 if simple marriage grant was availed).",
+    "unresolved_questions": [
+      "Conflicting income criteria: myScheme/UMANG states combined annual income < ₹2,00,000, requiring confirmation against current Tribal Welfare Department (twd.karnataka.gov.in) guidelines.",
+      "Whether online intake via Seva Sindhu / TWD Karnataka is currently open."
+    ],
+    "flags": ["conflicting_income_criteria"],
+    "pending_checks": ["income_criteria_conflict", "application_status"]
   },
   {
     "id": "imspesy",
     "name": "Indira Mahila Shakti Udyam Protsahan Yojana",
     "official_url": "https://www.myscheme.gov.in/schemes/imspesy",
     "apply_url": "https://ssoapps.rajasthan.gov.in/imsupy/Introduction.aspx",
+    "official_sources": [
+      "https://www.myscheme.gov.in/schemes/imspesy",
+      "https://ssoapps.rajasthan.gov.in/imsupy/Introduction.aspx"
+    ],
     "verified": false,
     "last_verified": null,
-    "review_status": "pending_official_check",
-    "pending_checks": ["eligibility", "benefits", "application_status"]
+    "research_date": "2026-12-09",
+    "review_status": "partially_verified",
+    "confirmed_eligibility": "Permanent women residents of Rajasthan aged 18+ or registered women's SHGs/clusters/federations.",
+    "confirmed_benefits": "Loans up to ₹50,00,000 for individual women and ₹1,00,00,000 for SHGs, with 25% margin money subsidy.",
+    "unresolved_questions": [
+      "Scheme renamed on Rajasthan SSO portal to 'Mukhyamantri Nari Shakti Udyam Protsahan Yojana (MNSUPY)'; confirm whether dataset title and portal terms remain identical.",
+      "Whether new applications are currently open on Rajasthan SSO."
+    ],
+    "flags": ["scheme_name_changed"],
+    "pending_checks": ["scheme_name_update", "application_status"]
   },
   {
     "id": "ahst",
     "name": "\"Advance / High Skill Training\" Component of the \"Development of Industries\" Scheme",
     "official_url": "https://www.myscheme.gov.in/schemes/ahst",
     "apply_url": "https://dic.py.gov.in/application-forms-download-area",
+    "official_sources": [
+      "https://www.myscheme.gov.in/schemes/ahst",
+      "https://dic.py.gov.in/application-forms-download-area"
+    ],
     "verified": false,
     "last_verified": null,
-    "review_status": "pending_official_check",
-    "pending_checks": ["eligibility", "benefits", "application_status"]
+    "research_date": "2026-12-09",
+    "review_status": "partially_verified",
+    "confirmed_eligibility": "Native or 3-year continuous resident of Puducherry, aged 18 to 35, meeting educational qualifications prescribed by the training institution.",
+    "confirmed_benefits": "Sponsored training in neighboring states with monthly stipend (₹7,500 Higher Secondary/ITI; ₹9,000 Graduate/3-year Diploma), course fees, accommodation charges, and 2nd-class train fare.",
+    "unresolved_questions": [
+      "Whether applications and batch sponsorships are currently open at DIC Puducherry."
+    ],
+    "flags": [],
+    "pending_checks": ["application_status"]
   },
   {
     "id": "ahstc-dc",
     "name": "\"Advance/High Skill Training in Coir\" Component of the \"Development of Coir\" Scheme",
     "official_url": "https://www.myscheme.gov.in/schemes/ahstc-dc",
     "apply_url": "https://dic.py.gov.in/sites/default/files/coir.doc",
+    "official_sources": [
+      "https://www.myscheme.gov.in/schemes/ahstc-dc",
+      "https://dic.py.gov.in/sites/default/files/coir.doc"
+    ],
     "verified": false,
     "last_verified": null,
-    "review_status": "pending_official_check",
-    "pending_checks": ["eligibility", "benefits", "application_status"]
+    "research_date": "2026-12-09",
+    "review_status": "partially_verified",
+    "confirmed_eligibility": "Native or 3-year continuous resident of Puducherry, aged 18 to 35, meeting training institution qualifications.",
+    "confirmed_benefits": "Full course fees, accommodation allowance, and 2nd-class train fare; monthly stipend listed as ₹7,500 on dic.py.gov.in (₹2,500 in older snapshot).",
+    "unresolved_questions": [
+      "Confirm current monthly stipend rate (₹7,500 vs ₹2,500) and whether DIC Puducherry coir training applications are currently open."
+    ],
+    "flags": ["stipend_amount_mismatch"],
+    "pending_checks": ["stipend_confirmation", "application_status"]
   }
 ]
