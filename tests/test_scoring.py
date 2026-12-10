@@ -141,3 +141,68 @@ def test_score_results_tie_breaker_sorting(sample_user, sample_scheme):
     # res1 has concrete_matches=1 -> 3rd (ranked below concrete_matches=3 regardless of score)
     assert scored[2] == res1
     assert scored[2].concrete_matches == 1
+
+
+def test_category_targeted_empty_and_unrestricted_quotas():
+    """Empty categories or unrestricted ['All'] must yield 0.5 without iterating category string."""
+    idx = FEATURE_NAMES.index("category_targeted")
+    user = UserProfile(age=25, income=100_000, category="SC")
+
+    # Empty categories list with a topic string in scheme.category (production shape)
+    empty_quota_scheme = Scheme(name="Open Scheme", categories=[], category="Social welfare & Empowerment")
+    assert extract_features(user, empty_quota_scheme)[idx] == 0.5
+
+    # Explicit unrestricted quota list
+    unrestricted_scheme = Scheme(name="All Scheme", categories=["All"], category="Education")
+    assert extract_features(user, unrestricted_scheme)[idx] == 0.5
+
+
+def test_category_targeted_explicitly_targeted_and_unknown_user():
+    """Explicitly targeted quotas must return 1.0 on match and 0.0 on mismatch or Unknown."""
+    idx = FEATURE_NAMES.index("category_targeted")
+    targeted_scheme = Scheme(name="SC/ST Scheme", categories=["SC", "ST"], category="Welfare")
+
+    assert extract_features(UserProfile(category="SC"), targeted_scheme)[idx] == 1.0
+    assert extract_features(UserProfile(category="General"), targeted_scheme)[idx] == 0.0
+    assert extract_features(UserProfile(category="Unknown"), targeted_scheme)[idx] == 0.0
+    assert extract_features(UserProfile(category=None), targeted_scheme)[idx] == 0.0
+
+    # Unknown user on unrestricted scheme stays neutral (0.5)
+    open_scheme = Scheme(name="Open Scheme", categories=[], category="General")
+    assert extract_features(UserProfile(category="Unknown"), open_scheme)[idx] == 0.5
+
+
+def test_feature_version_compatibility_protection(tmp_path: Path, sample_user, sample_scheme):
+    """Verify compatible metadata loads model, while incompatible or missing metadata uses heuristic fallback."""
+    import json
+    import shutil
+
+    from app.config import config
+    from app.services.scoring import FEATURE_VERSION
+
+    model_copy = tmp_path / "model.joblib"
+    shutil.copyfile(config.MODEL_PATH, model_copy)
+
+    # 1. Compatible metadata loads the model
+    compat_meta = tmp_path / "compat_meta.json"
+    compat_meta.write_text(json.dumps({"version": "2.0.0", "feature_version": FEATURE_VERSION, "features": FEATURE_NAMES}))
+    compat_scorer = SchemeScorer(model_path=model_copy, metadata_path=compat_meta)
+    assert compat_scorer.model is not None
+    assert 0.0 <= compat_scorer.score(sample_user, sample_scheme) <= 100.0
+
+    # 2. Incompatible feature_version rejects model and uses heuristic fallback
+    incompat_meta = tmp_path / "incompat_meta.json"
+    incompat_meta.write_text(json.dumps({"version": "1.0.0", "feature_version": "1.0", "features": FEATURE_NAMES}))
+    incompat_scorer = SchemeScorer(model_path=model_copy, metadata_path=incompat_meta)
+    assert incompat_scorer.model is None
+    assert incompat_scorer.score(sample_user, sample_scheme) == incompat_scorer.compute_heuristic_score(
+        sample_user, sample_scheme
+    )
+
+    # 3. Missing metadata file rejects model and uses heuristic fallback
+    missing_meta = tmp_path / "does_not_exist.json"
+    missing_scorer = SchemeScorer(model_path=model_copy, metadata_path=missing_meta)
+    assert missing_scorer.model is None
+    assert missing_scorer.score(sample_user, sample_scheme) == missing_scorer.compute_heuristic_score(
+        sample_user, sample_scheme
+    )

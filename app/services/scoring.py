@@ -21,7 +21,8 @@ from app.models import EligibilityResult, Scheme, UserProfile
 
 logger = logging.getLogger(__name__)
 
-# Canonical feature names used in training and inference
+# Canonical feature names and feature encoding version used in training and inference
+FEATURE_VERSION = "2.0"
 FEATURE_NAMES: list[str] = [
     "age_norm",
     "age_to_min_diff",
@@ -75,13 +76,23 @@ def extract_features(user: UserProfile, scheme: Scheme) -> np.ndarray:
         income_headroom_norm = 1.0
 
     # 6. Category quota alignment
-    cats = scheme.categories if hasattr(scheme, "categories") and scheme.categories else scheme.category
-    normalized_scheme_cats = [c.upper() for c in (cats or ["ALL"])]
-    user_category = user.category.upper() if user.category else "GENERAL"
-    if user_category in normalized_scheme_cats and "ALL" not in normalized_scheme_cats:
-        category_targeted = 1.0
-    elif "ALL" in normalized_scheme_cats:
+    raw_cats = getattr(scheme, "categories", None)
+    if isinstance(raw_cats, list) and raw_cats:
+        quota_cats = raw_cats
+    elif isinstance(scheme.category, list) and scheme.category:
+        quota_cats = scheme.category
+    else:
+        quota_cats = ["ALL"]
+
+    normalized_scheme_cats = [str(c).strip().upper() for c in quota_cats if str(c).strip()]
+    if not normalized_scheme_cats:
+        normalized_scheme_cats = ["ALL"]
+
+    user_category = user.category.strip().upper() if user.category else "UNKNOWN"
+    if "ALL" in normalized_scheme_cats:
         category_targeted = 0.5
+    elif user_category in normalized_scheme_cats:
+        category_targeted = 1.0
     else:
         category_targeted = 0.0
 
@@ -148,8 +159,24 @@ class SchemeScorer:
         """Initialize scorer and load serialized pipeline and metadata from disk."""
         self.model_path = model_path or config.MODEL_PATH
         self.metadata_path = metadata_path or config.METADATA_PATH
-        self.model = self._load_model()
         self.metadata = self._load_metadata()
+        if self._is_metadata_compatible(self.metadata):
+            self.model = self._load_model()
+        else:
+            if self.model_path.exists():
+                logger.warning(
+                    "Model metadata incompatible or missing feature_version (expected %s, got %s). Using heuristic fallback.",
+                    FEATURE_VERSION,
+                    self.metadata.get("feature_version"),
+                )
+            self.model = None
+            self.metadata.setdefault("status", "heuristic_fallback")
+
+    def _is_metadata_compatible(self, metadata: dict[str, Any]) -> bool:
+        """Check whether saved model metadata matches the current feature version and names."""
+        if metadata.get("status") == "heuristic_fallback":
+            return False
+        return metadata.get("feature_version") == FEATURE_VERSION and metadata.get("features") == FEATURE_NAMES
 
     def _load_model(self) -> object | None:
         """Safely load joblib trained model once at startup."""
