@@ -225,8 +225,6 @@ def create_app(cfg: Config | None = None) -> Flask:
         "microphone": "()",
     }
 
-
-
     Talisman(
         app,
         content_security_policy=csp,

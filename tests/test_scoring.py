@@ -185,7 +185,9 @@ def test_feature_version_compatibility_protection(tmp_path: Path, sample_user, s
 
     # 1. Compatible metadata loads the model
     compat_meta = tmp_path / "compat_meta.json"
-    compat_meta.write_text(json.dumps({"version": "2.0.0", "feature_version": FEATURE_VERSION, "features": FEATURE_NAMES}))
+    compat_meta.write_text(
+        json.dumps({"version": "2.0.0", "feature_version": FEATURE_VERSION, "features": FEATURE_NAMES})
+    )
     compat_scorer = SchemeScorer(model_path=model_copy, metadata_path=compat_meta)
     assert compat_scorer.model is not None
     assert 0.0 <= compat_scorer.score(sample_user, sample_scheme) <= 100.0
