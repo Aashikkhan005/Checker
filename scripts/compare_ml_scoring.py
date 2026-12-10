@@ -155,7 +155,8 @@ def main():
         for s in json.loads(catalog_path.read_text())
         if s["id"] in wanted
     ]
-    assert {s.id for s in schemes} == wanted
+    if {s.id for s in schemes} != wanted:
+        raise ValueError("Benchmark scheme IDs do not match the loaded catalog")
     scorer = SchemeScorer()
     report = compare(benchmark, schemes, scorer)
     paths = [
