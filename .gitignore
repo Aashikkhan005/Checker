@@ -66,3 +66,6 @@ htmlcov/
 
 data/raw/
 data/schemes_old.json
+
+# Local candidate experiments (models, manifests, generated profiles)
+ml/experiments/
