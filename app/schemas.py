@@ -175,12 +175,72 @@ class RecommendationRequest(BaseModel):
         max_length=50,
         description="Current or highest education level (e.g. School (up to 10th), Higher secondary (11th-12th), ITI/Diploma, Undergraduate, Postgraduate, PhD, Not studying)",
     )
+    academic_percentage: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=100.0,
+        allow_inf_nan=False,
+        description="Qualifying academic percentage (0-100)",
+    )
+    cgpa: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        allow_inf_nan=False,
+        description="Qualifying CGPA score",
+    )
+    cgpa_scale: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=10.0,
+        allow_inf_nan=False,
+        description="Explicit grading scale for CGPA (e.g. 10.0 or 4.0)",
+    )
+    land_size: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=100_000.0,
+        allow_inf_nan=False,
+        description="Agricultural/owned land area",
+    )
+    land_unit: str | None = Field(
+        default=None,
+        max_length=20,
+        description="Explicit land measurement unit ('acres' or 'hectares')",
+    )
+    residency_years: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=120.0,
+        allow_inf_nan=False,
+        description="Years of continuous residency/domicile in the state/UT",
+    )
     page: int = Field(default=1, ge=1, le=1_000_000, strict=True)
     page_size: int = Field(default=20, ge=1, le=50, strict=True)
     include_ineligible: bool = Field(
         default=False,
         description="Whether to include disqualified schemes list in response",
     )
+
+    @model_validator(mode="after")
+    def validate_extended_criteria(self) -> RecommendationRequest:
+        """Validate CGPA scale pairing and landholding unit requirements."""
+        if self.cgpa is not None:
+            if self.cgpa_scale is None:
+                raise ValueError("cgpa_scale is required when cgpa is provided.")
+            if self.cgpa > self.cgpa_scale:
+                raise ValueError(f"cgpa ({self.cgpa}) cannot exceed cgpa_scale ({self.cgpa_scale}).")
+        if self.land_size is not None:
+            if not self.land_unit or not self.land_unit.strip():
+                raise ValueError("land_unit ('acres' or 'hectares') is required when land_size is provided.")
+            lu = self.land_unit.strip().lower()
+            if lu in ("acre", "acres"):
+                self.land_unit = "acres"
+            elif lu in ("hectare", "hectares", "ha"):
+                self.land_unit = "hectares"
+            else:
+                raise ValueError(f"Unsupported land_unit '{self.land_unit}'; expected 'acres' or 'hectares'.")
+        return self
 
     @model_validator(mode="after")
     def validate_age_education(self) -> RecommendationRequest:

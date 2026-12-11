@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -1179,6 +1180,530 @@ def evaluate_qualification_paths(paths: list[list[str]], user: UserProfile) -> t
     return ("unknown" if unresolved else "failed"), set()
 
 
+HECTARE_TO_ACRES = 2.47105
+
+_ACADEMIC_OPTIONAL_RE = re.compile(r"\b(preferably|desirable|optional)\b", re.IGNORECASE)
+_ACADEMIC_CONTEXT_RE = re.compile(
+    r"\b(marks|aggregate|score|cgpa|ogpa|gpa|percentage|exam|examination|qualifying|class\s*(?:10|12|x|xii)|10th|12th|10\+2|graduate|postgraduate|diploma)\b",
+    re.IGNORECASE,
+)
+_NON_ACADEMIC_PCT_RE = re.compile(
+    r"\b(disability|disabled|benchmark|handicap|subsidy|interest|discount|quota|reservation|relaxation|concession|grant|reimbursement)\b",
+    re.IGNORECASE,
+)
+_ACADEMIC_PCT_RE = re.compile(
+    r"(?:(more\s+than|above|greater\s+than|below|less\s+than|under|not\s+more\s+than|maximum(?:\s+of)?)\s+)?"
+    r"(\d{1,3}(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:(marks|aggregate|score|percentage))?\b"
+    r"|(?:at\s+least|minimum(?:\s+of)?|min\.?|not\s+less\s+than)\s+(\d{1,3}(?:\.\d+)?)\s*%\s*(?:of\s+)?(?:(marks|aggregate|score|percentage))?\b",
+    re.IGNORECASE,
+)
+_CGPA_SCALED_RE = re.compile(
+    r"(?:(more\s+than|above|greater\s+than|below|less\s+than)\s+)?(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*(?:cgpa|ogpa|gpa)\b"
+    r"|\b(?:cgpa|ogpa|gpa)\s*(?:of\s+)?(more\s+than|above|greater\s+than|below|less\s+than|at\s+least|minimum(?:\s+of)?|>=)?\s*(\d+(?:\.\d+)?)\s*(?:/|out\s+of|on\s+a\s+scale\s+of)\s*(\d+(?:\.\d+)?)\b",
+    re.IGNORECASE,
+)
+_CGPA_UNSCALED_RE = re.compile(r"\b(?:cgpa|ogpa|gpa)\b", re.IGNORECASE)
+_ACADEMIC_NEGATION_RE = re.compile(r"\b(not(?!\s+less\s+than)|never|except|without|unless)\b", re.IGNORECASE)
+_ACADEMIC_STAGES_RE = re.compile(
+    r"\b(10th|class\s*10|matric|12th|10\+2|class\s*12|diploma|graduate|graduation|bachelor|postgraduate|post[\s-]graduate|pg|master)\b",
+    re.IGNORECASE,
+)
+_CATEGORY_RELAX_RE = re.compile(r"\b(sc|st|obc|ews|pwd|reserved|general)\b", re.IGNORECASE)
+
+_LAND_SKIP_RE = re.compile(
+    r"\b(for\s+which\s+subsidy|maximum\s+grant|subsidy\s+is\s+eligible|assistance\s+up\s+to|benefit\s+up\s+to|reimbursement|preferably|optional)\b",
+    re.IGNORECASE,
+)
+_LAND_UNSUPPORTED_UNIT_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(bighas?|kathas?|kanals?|gunthas?|marlas?|cents?|sq\.?\s*ft|sq\.?\s*m)\b",
+    re.IGNORECASE,
+)
+_LAND_RANGE_RE = re.compile(
+    r"\b(?:ranging\s+from|between)\s+(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)?\s*(?:to|and)\s*(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\b"
+    r"|\bminimum(?:\s+of)?\s+(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\s+and\s+(?:a\s+)?maximum(?:\s+of)?\s+(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\b",
+    re.IGNORECASE,
+)
+_LAND_UPPER_RE = re.compile(
+    r"\b(not\s+own\s+more\s+than|not\s+more\s+than|up\s+to|upto|maximum(?:\s+of)?|max\.?|less\s+than|below)\s+(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\b",
+    re.IGNORECASE,
+)
+_LAND_LOWER_RE = re.compile(
+    r"\b(minimum(?:\s+of)?|min\.?|at\s+least|more\s+than|above)\s+(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\b",
+    re.IGNORECASE,
+)
+
+_RESIDENCY_DURATION_RE = re.compile(
+    r"\b(?:resident|residing|living|domicile)\b[^.!\n]{0,60}?\b"
+    r"(for\s+more\s+than|for\s+at\s+least|for\s+a\s+minimum\s+of|for\s+the\s+(?:past|last)|more\s+than|exceeding|above|at\s+least|minimum(?:\s+of)?|for|past|last)\s+"
+    r"(\d{1,2})\s+years?\b",
+    re.IGNORECASE,
+)
+_FAMILY_RESIDENCY_RE = re.compile(
+    r"\b(parents?|father|mother|guardian|spouse|family|ancestors?|forefathers?)\b",
+    re.IGNORECASE,
+)
+
+
+def _to_acres(value: float, unit: str) -> float:
+    u = unit.lower()
+    if u.startswith("acre"):
+        return value
+    return value * HECTARE_TO_ACRES
+
+
+def extract_academic_criteria(scheme: Scheme) -> dict[str, Any] | None:
+    """Conservatively extract mandatory academic percentage or scaled CGPA criteria."""
+    elig = scheme.eligibility_text or ""
+    if not elig.strip():
+        return None
+
+    pct_thresholds: list[tuple[float, bool]] = []
+    cgpa_thresholds: list[tuple[float, float, bool]] = []
+    mentions_unscaled_cgpa = False
+    ambiguous = False
+    explicit_or = False
+    explicit_and = False
+    mandatory_line_count = 0
+    stages_found: set[str] = set()
+
+    for line in elig.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+
+        line_pcts: list[tuple[float, bool]] = []
+        line_cgpas: list[tuple[float, float, bool]] = []
+
+        for m in _ACADEMIC_PCT_RE.finditer(clean):
+            val_str = m.group(2) or m.group(4)
+            unit_word = m.group(3) or m.group(5)
+            if not val_str:
+                continue
+            val = float(val_str)
+            if not (0.0 < val <= 100.0):
+                continue
+            ctx = clean[max(0, m.start() - 35) : min(len(clean), m.end() + 35)]
+            near_ctx = clean[max(0, m.start() - 12) : min(len(clean), m.end() + 18)]
+            # Skip only if optional/preference applies to this specific clause
+            clause = re.split(r"[;()]", clean[: m.start()])[-1] + re.split(r"[;()]", clean[m.start() :])[0]
+            if _ACADEMIC_OPTIONAL_RE.search(clause):
+                continue
+            if _NON_ACADEMIC_PCT_RE.search(near_ctx) and not unit_word:
+                continue
+            if not unit_word and not _ACADEMIC_CONTEXT_RE.search(ctx):
+                continue
+            mod = (m.group(1) or "").lower()
+            if mod in ("below", "less than", "under", "not more than") or mod.startswith("maximum"):
+                ambiguous = True
+                continue
+            if _ACADEMIC_NEGATION_RE.search(ctx):
+                ambiguous = True
+                continue
+            line_pcts.append((val, mod in ("more than", "above", "greater than")))
+
+        for m in _CGPA_SCALED_RE.finditer(clean):
+            val_str = m.group(2) or m.group(5)
+            scale_str = m.group(3) or m.group(6)
+            if not val_str or not scale_str:
+                continue
+            val, scale = float(val_str), float(scale_str)
+            if 0.0 < scale <= 10.0 and 0.0 < val <= scale:
+                clause = re.split(r"[;()]", clean[: m.start()])[-1] + re.split(r"[;()]", clean[m.start() :])[0]
+                if _ACADEMIC_OPTIONAL_RE.search(clause):
+                    continue
+                mod = (m.group(1) or m.group(4) or "").lower()
+                if mod in ("below", "less than"):
+                    ambiguous = True
+                    continue
+                line_cgpas.append((val, scale, mod in ("more than", "above", "greater than")))
+
+        if not line_cgpas and _CGPA_UNSCALED_RE.search(clean) and not _ACADEMIC_OPTIONAL_RE.search(clean):
+            mentions_unscaled_cgpa = True
+
+        if line_pcts or line_cgpas:
+            if re.search(r"\b(?:or|equivalent|alternatively)\b", clean, re.IGNORECASE):
+                if re.search(r"\band\b", clean, re.IGNORECASE):
+                    ambiguous = True
+                elif (
+                    line_pcts
+                    and line_cgpas
+                    or re.match(r"^(?:[-•*]|\d+\.)?\s*(?:or|alternatively)\b", clean, re.IGNORECASE)
+                ):
+                    explicit_or = True
+            if re.search(r"\b(?:and|both|as\s+well\s+as)\b", clean, re.IGNORECASE) and (line_pcts and line_cgpas):
+                explicit_and = True
+            if re.search(r"\b(?:must|minimum|at\s+least|required|requires)\b", clean, re.IGNORECASE):
+                mandatory_line_count += 1
+
+        if (
+            (line_pcts or line_cgpas)
+            and _CATEGORY_RELAX_RE.search(clean)
+            and (len(line_pcts) > 1 or re.search(r"\brelaxation\b", clean, re.IGNORECASE))
+        ):
+            ambiguous = True
+
+        for st_m in _ACADEMIC_STAGES_RE.finditer(clean):
+            if line_pcts or line_cgpas:
+                stages_found.add(st_m.group(1).lower())
+
+        pct_thresholds.extend(line_pcts)
+        cgpa_thresholds.extend(line_cgpas)
+
+    if not pct_thresholds and not cgpa_thresholds and not mentions_unscaled_cgpa and not ambiguous:
+        return None
+
+    unique_pcts = {(v, ex) for v, ex in pct_thresholds}
+    unique_cgpas = {(v, sc, ex) for v, sc, ex in cgpa_thresholds}
+
+    if len(unique_pcts) > 1 or len(unique_cgpas) > 1 or len(stages_found) > 1:
+        ambiguous = True
+    if mentions_unscaled_cgpa and not unique_cgpas and not explicit_or:
+        ambiguous = True
+
+    combine_op = "and"
+    if unique_pcts and unique_cgpas:
+        if explicit_or and not explicit_and:
+            combine_op = "or"
+        elif (
+            explicit_and
+            and not explicit_or
+            or mandatory_line_count >= 2
+            and not re.search(r"\b(?:or|equivalent)\b", elig, re.IGNORECASE)
+        ):
+            combine_op = "and"
+        else:
+            ambiguous = True
+
+    return {
+        "pct": pct_thresholds[0][0] if len(unique_pcts) == 1 and not ambiguous else None,
+        "pct_exclusive": pct_thresholds[0][1] if len(unique_pcts) == 1 and not ambiguous else False,
+        "cgpa": cgpa_thresholds[0][0] if len(unique_cgpas) == 1 and not ambiguous else None,
+        "cgpa_scale": cgpa_thresholds[0][1] if len(unique_cgpas) == 1 and not ambiguous else None,
+        "cgpa_exclusive": cgpa_thresholds[0][2] if len(unique_cgpas) == 1 and not ambiguous else False,
+        "combine_op": combine_op,
+        "ambiguous": ambiguous,
+    }
+
+
+def extract_landholding_criteria(scheme: Scheme) -> dict[str, Any] | None:
+    """Conservatively extract mandatory landholding bounds (normalized to acres)."""
+    elig = scheme.eligibility_text or ""
+    if not elig.strip():
+        return None
+
+    lower_bounds: list[tuple[float, bool]] = []
+    upper_bounds: list[tuple[float, bool]] = []
+    ambiguous = False
+    found = False
+
+    for line in elig.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+
+        # Check clauses independently so an optional/benefit note doesn't suppress a mandatory clause
+        for clause_raw in re.split(r"[;()]", clean):
+            clause = clause_raw.strip()
+            if not clause or _LAND_SKIP_RE.search(clause):
+                continue
+
+            if _LAND_UNSUPPORTED_UNIT_RE.search(clause):
+                found = True
+                ambiguous = True
+                continue
+
+            norm = re.sub(r"\b1/2\s*(acres?|hectares?|ha)\b", r"0.5 \1", clause, flags=re.IGNORECASE)
+
+            m_range = _LAND_RANGE_RE.search(norm)
+            if m_range:
+                found = True
+                if m_range.group(1):
+                    lo_v = float(m_range.group(1))
+                    hi_v = float(m_range.group(3))
+                    hi_u = m_range.group(4)
+                    lo_u = m_range.group(2) or hi_u
+                else:
+                    lo_v = float(m_range.group(5))
+                    lo_u = m_range.group(6)
+                    hi_v = float(m_range.group(7))
+                    hi_u = m_range.group(8)
+                lower_bounds.append((_to_acres(lo_v, lo_u), False))
+                upper_bounds.append((_to_acres(hi_v, hi_u), False))
+                if _CATEGORY_RELAX_RE.search(clause) or re.search(r"\bor\b", clause, re.IGNORECASE):
+                    ambiguous = True
+                continue
+
+            clause_matched = False
+            for m_upper in _LAND_UPPER_RE.finditer(norm):
+                found = True
+                clause_matched = True
+                kw = m_upper.group(1).lower()
+                upper_bounds.append(
+                    (_to_acres(float(m_upper.group(2)), m_upper.group(3)), kw in ("less than", "below"))
+                )
+
+            # Mask out upper-bound expressions before matching lower bounds (e.g. "not more than 2 acres")
+            norm_for_lower = _LAND_UPPER_RE.sub(" ", norm)
+            for m_lower in _LAND_LOWER_RE.finditer(norm_for_lower):
+                found = True
+                clause_matched = True
+                kw = m_lower.group(1).lower()
+                lower_bounds.append(
+                    (_to_acres(float(m_lower.group(2)), m_lower.group(3)), kw in ("more than", "above"))
+                )
+
+            if clause_matched and (_CATEGORY_RELAX_RE.search(clause) or re.search(r"\bor\b", clause, re.IGNORECASE)):
+                ambiguous = True
+
+    if not found:
+        return None
+
+    unique_lowers = {(round(v, 5), ex) for v, ex in lower_bounds}
+    unique_uppers = {(round(v, 5), ex) for v, ex in upper_bounds}
+    if len(unique_lowers) > 1 or len(unique_uppers) > 1:
+        ambiguous = True
+
+    min_acres = lower_bounds[0][0] if len(unique_lowers) == 1 else None
+    min_exclusive = lower_bounds[0][1] if len(unique_lowers) == 1 else False
+    max_acres = upper_bounds[0][0] if len(unique_uppers) == 1 else None
+    max_exclusive = upper_bounds[0][1] if len(unique_uppers) == 1 else False
+
+    if min_acres is not None and max_acres is not None and min_acres > max_acres:
+        ambiguous = True
+
+    return {
+        "min_acres": None if ambiguous else min_acres,
+        "min_exclusive": False if ambiguous else min_exclusive,
+        "max_acres": None if ambiguous else max_acres,
+        "max_exclusive": False if ambiguous else max_exclusive,
+        "ambiguous": ambiguous,
+    }
+
+
+def extract_residency_duration_criteria(scheme: Scheme) -> dict[str, Any] | None:
+    """Conservatively extract mandatory applicant residency duration in years."""
+    elig = scheme.eligibility_text or ""
+    if not elig.strip():
+        return None
+
+    matches: list[tuple[int, bool, bool]] = []
+    ambiguous = False
+
+    for line in elig.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+        for m in _RESIDENCY_DURATION_RE.finditer(clean):
+            years = int(m.group(2))
+            kw = m.group(1).lower()
+            exclusive = any(tok in kw for tok in ("more than", "exceeding", "above"))
+            if _FAMILY_RESIDENCY_RE.search(clean):
+                ambiguous = True
+            has_alt = bool(
+                re.search(r"\b(native|born|employed)\b", clean, re.IGNORECASE)
+                and re.search(r"\bor\b", clean, re.IGNORECASE)
+            )
+            matches.append((years, exclusive, has_alt))
+
+    if not matches:
+        return None
+
+    unique_reqs = {(y, ex) for y, ex, _ in matches}
+    if len(unique_reqs) > 1:
+        ambiguous = True
+
+    years, exclusive, has_alt = matches[0]
+    return {
+        "min_years": years,
+        "exclusive": exclusive,
+        "has_native_alternative": has_alt,
+        "ambiguous": ambiguous,
+    }
+
+
+class AcademicCriteriaRule(EligibilityRule):
+    """Evaluates academic percentage and scaled CGPA requirements conservatively."""
+
+    @property
+    def name(self) -> str:
+        return "Academic Criteria"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        spec = extract_academic_criteria(scheme)
+        if spec is None:
+            return RuleEvaluation(self.name, "passed", "No explicit academic score requirement")
+
+        if spec["ambiguous"]:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Academic score requirement is multi-stage, category-relaxed, negated, or unscaled; confirm manually",
+                missing_answer=True,
+            )
+
+        pct_req = spec["pct"]
+        cgpa_req = spec["cgpa"]
+        cgpa_scale = spec["cgpa_scale"]
+
+        pct_status: str | None = None
+        if pct_req is not None:
+            if user.academic_percentage is None:
+                pct_status = "unknown"
+            else:
+                ok = (
+                    user.academic_percentage > pct_req if spec["pct_exclusive"] else user.academic_percentage >= pct_req
+                )
+                pct_status = "passed" if ok else "failed"
+
+        cgpa_status: str | None = None
+        if cgpa_req is not None and cgpa_scale is not None:
+            if user.cgpa is None or user.cgpa_scale is None or abs(user.cgpa_scale - cgpa_scale) > 1e-6:
+                cgpa_status = "unknown"
+            else:
+                ok = user.cgpa > cgpa_req if spec["cgpa_exclusive"] else user.cgpa >= cgpa_req
+                cgpa_status = "passed" if ok else "failed"
+
+        statuses = [s for s in (pct_status, cgpa_status) if s is not None]
+        if not statuses:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Academic score requirement could not be evaluated; confirm manually",
+                missing_answer=True,
+            )
+
+        if spec["combine_op"] == "or":
+            if "passed" in statuses:
+                return RuleEvaluation(self.name, "passed", "Meets qualifying academic score requirement")
+            if "unknown" in statuses:
+                return RuleEvaluation(
+                    self.name,
+                    "unknown",
+                    "Scheme specifies academic score criteria; applicant marks/CGPA (with scale) needed",
+                    missing_answer=True,
+                )
+            return RuleEvaluation(self.name, "failed", "Academic score is below the scheme's minimum requirement")
+
+        if "failed" in statuses:
+            return RuleEvaluation(self.name, "failed", "Academic score is below the scheme's minimum requirement")
+        if "unknown" in statuses:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Scheme specifies academic score criteria; applicant marks/CGPA (with scale) needed",
+                missing_answer=True,
+            )
+        return RuleEvaluation(self.name, "passed", "Meets qualifying academic score requirement")
+
+
+class LandholdingRule(EligibilityRule):
+    """Evaluates landholding bounds using explicit acres/hectares conversion."""
+
+    @property
+    def name(self) -> str:
+        return "Landholding"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        spec = extract_landholding_criteria(scheme)
+        if spec is None:
+            return RuleEvaluation(self.name, "passed", "No explicit landholding requirement")
+
+        if spec["ambiguous"]:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Landholding criteria contain conflicting bounds; confirm on official portal",
+                missing_answer=True,
+            )
+
+        if user.land_size is None or user.land_unit not in ("acres", "hectares"):
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Scheme specifies landholding criteria; applicant land size and unit (acres/hectares) needed",
+                missing_answer=True,
+            )
+
+        user_acres = _to_acres(user.land_size, user.land_unit)
+        min_a = spec["min_acres"]
+        max_a = spec["max_acres"]
+
+        if min_a is not None:
+            ok_min = user_acres > min_a if spec["min_exclusive"] else user_acres >= min_a - 1e-6
+            if not ok_min:
+                return RuleEvaluation(
+                    self.name,
+                    "failed",
+                    f"Landholding ({user.land_size} {user.land_unit}) is below minimum {min_a:.2f} acres",
+                )
+        if max_a is not None:
+            ok_max = user_acres < max_a if spec["max_exclusive"] else user_acres <= max_a + 1e-6
+            if not ok_max:
+                return RuleEvaluation(
+                    self.name,
+                    "failed",
+                    f"Landholding ({user.land_size} {user.land_unit}) exceeds maximum {max_a:.2f} acres",
+                )
+
+        return RuleEvaluation(
+            self.name,
+            "passed",
+            f"Landholding ({user.land_size} {user.land_unit}) meets scheme bounds",
+        )
+
+
+class ResidencyDurationRule(EligibilityRule):
+    """Evaluates mandatory state/UT residency duration requirements."""
+
+    @property
+    def name(self) -> str:
+        return "Residency Duration"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        spec = extract_residency_duration_criteria(scheme)
+        if spec is None:
+            return RuleEvaluation(self.name, "passed", "No explicit residency duration requirement")
+
+        if spec["ambiguous"]:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                "Residency duration involves family-member or multiple distinct residency rules; confirm manually",
+                missing_answer=True,
+            )
+
+        min_years = spec["min_years"]
+        if user.residency_years is None:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                f"Scheme specifies {min_years}-year residency criteria; applicant residency duration needed",
+                missing_answer=True,
+            )
+
+        ok = user.residency_years > min_years if spec["exclusive"] else user.residency_years >= min_years
+        if ok:
+            return RuleEvaluation(
+                self.name,
+                "passed",
+                f"Residency duration ({user.residency_years:g} years) meets {min_years}-year requirement",
+            )
+
+        if spec["has_native_alternative"]:
+            return RuleEvaluation(
+                self.name,
+                "unknown",
+                f"Residency under {min_years} years, but native status may satisfy alternative condition",
+                missing_answer=True,
+            )
+
+        return RuleEvaluation(
+            self.name,
+            "failed",
+            f"Residency duration ({user.residency_years:g} years) is below required {min_years} years",
+        )
+
+
 class RuleEngine:
     """Configurable pipeline that evaluates multiple eligibility rules."""
 
@@ -1201,6 +1726,9 @@ class RuleEngine:
             ResidenceRule(),
             TamilNaduCommunityRule(),
             EducationLevelRule(),
+            AcademicCriteriaRule(),
+            LandholdingRule(),
+            ResidencyDurationRule(),
         ]
 
     @staticmethod
@@ -1244,6 +1772,15 @@ class RuleEngine:
         if isinstance(rule, EducationLevelRule):
             return bool(extract_scheme_education_levels(scheme))
 
+        if isinstance(rule, AcademicCriteriaRule):
+            return extract_academic_criteria(scheme) is not None
+
+        if isinstance(rule, LandholdingRule):
+            return extract_landholding_criteria(scheme) is not None
+
+        if isinstance(rule, ResidencyDurationRule):
+            return extract_residency_duration_criteria(scheme) is not None
+
         return isinstance(
             rule,
             (
@@ -1279,6 +1816,9 @@ class RuleEngine:
             WidowRule: "widow",
             FarmerRule: "farmer",
             MinorityRule: "minority",
+            AcademicCriteriaRule: "academic",
+            LandholdingRule: "landholding",
+            ResidencyDurationRule: "residency_duration",
         }
         return fields.get(type(rule), rule.name)
 

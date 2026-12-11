@@ -388,6 +388,97 @@ def parse_education_level(text: str) -> str | None:
     return None
 
 
+def parse_academic_percentage(text: str) -> float | None:
+    """Conservatively extract qualifying academic percentage (0-100) from freeform text.
+
+    Avoids confusing disability percentages (e.g. '40% disability') or interest/subsidy
+    percentages with academic marks.
+    """
+    clean_text = (text or "").lower()
+    if not clean_text:
+        return None
+    for match in re.finditer(
+        r"\b(\d{1,3}(?:\.\d+)?)\s*%\s*(marks|aggregate|score|cgpa|percentage)?\b"
+        r"|\b(?:marks|percentage|scored|score)\s*(?:of|is|:)?\s*(\d{1,3}(?:\.\d+)?)\s*(?:%|percent)?\b",
+        clean_text,
+        re.IGNORECASE,
+    ):
+        raw_val = match.group(1) or match.group(3)
+        if not raw_val:
+            continue
+        val = float(raw_val)
+        if not (0.0 <= val <= 100.0):
+            continue
+        context = clean_text[max(0, match.start() - 25) : min(len(clean_text), match.end() + 25)]
+        if re.search(r"\b(disability|disabled|benchmark|handicap|subsidy|interest|discount|quota)\b", context):
+            continue
+        if match.group(2) or re.search(
+            r"\b(marks|aggregate|score|percentage|exam|10th|12th|degree|graduate)\b", context
+        ):
+            return val
+    return None
+
+
+def parse_cgpa(text: str) -> tuple[float | None, float | None]:
+    """Extract CGPA and explicit grading scale if stated; never invent a scale."""
+    clean_text = (text or "").lower()
+    if not clean_text:
+        return None, None
+    # Explicit scale: "8.5/10 cgpa", "cgpa 8.5 out of 10", "cgpa 3.6 on a scale of 4"
+    m_scaled = re.search(
+        r"\b(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*(?:cgpa|ogpa|gpa)\b"
+        r"|\b(?:cgpa|ogpa|gpa)\s*(?:of|is|:)?\s*(\d+(?:\.\d+)?)\s*(?:/|out\s+of|on\s+a\s+scale\s+of)\s*(\d+(?:\.\d+)?)\b",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if m_scaled:
+        val = float(m_scaled.group(1) or m_scaled.group(3))
+        scale = float(m_scaled.group(2) or m_scaled.group(4))
+        if 0.0 < scale <= 10.0 and 0.0 <= val <= scale:
+            return val, scale
+    m_plain = re.search(r"\b(?:cgpa|ogpa|gpa)\s*(?:of|is|:)?\s*(\d+(?:\.\d+)?)\b", clean_text, re.IGNORECASE)
+    if m_plain:
+        val = float(m_plain.group(1))
+        if 0.0 <= val <= 10.0:
+            return val, None
+    return None, None
+
+
+def parse_landholding(text: str) -> tuple[float | None, str | None]:
+    """Extract land size only when an explicit unit (acres or hectares) is stated."""
+    clean_text = (text or "").lower()
+    if not clean_text:
+        return None, None
+    m = re.search(r"\b(\d+(?:\.\d+)?)\s*(acres?|hectares?|ha)\b", clean_text, re.IGNORECASE)
+    if not m:
+        return None, None
+    val = float(m.group(1))
+    unit_raw = m.group(2).lower()
+    unit = "acres" if unit_raw.startswith("acre") else "hectares"
+    if 0.0 <= val <= 100_000.0:
+        return val, unit
+    return None, None
+
+
+def parse_residency_years(text: str) -> float | None:
+    """Extract continuous residency duration in years from freeform text."""
+    clean_text = (text or "").lower()
+    if not clean_text:
+        return None
+    m = re.search(
+        r"\b(?:resident|residing|living|domicile)\b[^.!\n]{0,50}?\b"
+        r"(?:for\s+(?:the\s+(?:past|last)\s+)?|for\s+more\s+than\s+|for\s+at\s+least\s+|more\s+than\s+|at\s+least\s+|past\s+|last\s+|since\s+)?"
+        r"(\d{1,3}(?:\.\d+)?)\s*(?:years?|yrs?)\b",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if m:
+        years = float(m.group(1))
+        if 0.0 <= years <= 120.0:
+            return years
+    return None
+
+
 def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
     """Convert unformatted citizen query into a structured UserProfile and missing fields list.
 
@@ -411,6 +502,10 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
         category = TN_COMMUNITY_TO_CENTRAL.get(community.upper())
     gender = parse_gender(text)
     state = parse_state(text)
+    academic_percentage = parse_academic_percentage(text)
+    cgpa, cgpa_scale = parse_cgpa(text)
+    land_size, land_unit = parse_landholding(text)
+    residency_years = parse_residency_years(text)
 
     profile = UserProfile(
         age=age,
@@ -421,6 +516,12 @@ def parse_user_input(raw_text: str) -> tuple[UserProfile, list[str]]:
         state=state,
         community=community,
         education_level=education_level,
+        academic_percentage=academic_percentage,
+        cgpa=cgpa,
+        cgpa_scale=cgpa_scale,
+        land_size=land_size,
+        land_unit=land_unit,
+        residency_years=residency_years,
         raw_text=raw_text,
     )
 

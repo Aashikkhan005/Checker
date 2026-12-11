@@ -6,6 +6,7 @@ government scheme specifications, and eligibility evaluation results.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -180,6 +181,12 @@ class UserProfile:
     rural_urban: str | None = None
     community: str | None = None
     education_level: str | None = None
+    academic_percentage: float | None = None
+    cgpa: float | None = None
+    cgpa_scale: float | None = None
+    land_size: float | None = None
+    land_unit: str | None = None
+    residency_years: float | None = None
 
     def __post_init__(self) -> None:
         """Normalize attributes on initialization."""
@@ -201,6 +208,22 @@ class UserProfile:
             self.education_level = normalize_education_level(self.education_level)
         if not self.education_level and self.age is not None:
             self.education_level = infer_education_level_from_age(self.age, self.student)
+
+        # Guard against non-finite floats on extended numeric fields
+        for num_field in ("academic_percentage", "cgpa", "cgpa_scale", "land_size", "residency_years"):
+            val = getattr(self, num_field)
+            if val is not None and not math.isfinite(val):
+                setattr(self, num_field, None)
+
+        # Normalize landholding unit if provided (never guess unit if omitted)
+        if self.land_unit is not None:
+            lu = self.land_unit.strip().lower()
+            if lu in ("acre", "acres"):
+                self.land_unit = "acres"
+            elif lu in ("hectare", "hectares", "ha"):
+                self.land_unit = "hectares"
+            else:
+                self.land_unit = lu or None
 
         # Normalize and map Tamil Nadu community
         if self.community is not None:

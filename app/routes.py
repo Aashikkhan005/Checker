@@ -688,6 +688,12 @@ def api_recommend() -> Any:
             senior_citizen=req.senior_citizen,
             farmer=req.farmer,
             rural=req.rural,
+            academic_percentage=req.academic_percentage,
+            cgpa=req.cgpa,
+            cgpa_scale=req.cgpa_scale,
+            land_size=req.land_size,
+            land_unit=req.land_unit,
+            residency_years=req.residency_years,
             raw_text="API structured request",
         )
         if req.age is None:
