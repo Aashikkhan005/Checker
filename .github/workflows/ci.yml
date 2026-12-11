@@ -38,7 +38,7 @@ jobs:
 
       - name: Run Mypy Static Type Checking
         run: |
-          mypy app scripts
+          mypy --explicit-package-bases app scripts
 
       - name: Run Bandit Security Analysis
         run: |
