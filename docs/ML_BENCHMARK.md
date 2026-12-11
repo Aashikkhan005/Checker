@@ -1,5 +1,7 @@
 # Independent eligibility benchmark v1
 
+Step 4.7: use the [versioned review ledger and audit](ML_BENCHMARK_REVIEW.md) for verification status and metric admission. Legacy `reviewed` means AI research only; no existing case is human-verified. The original fixture remains unchanged for provenance.
+
 [Fixture](../data/benchmarks/eligibility_v1.json) contains eight fictional applicant–scheme pairs: six source-reviewed labels and two `pending_review` Unknown cases. Review means AI inspection of official evidence, not government certification or independent human review. Sources, section locators, access dates and rationales are recorded in the fixture. No synthetic training labels, model predictions or engine outputs were used to assign labels.
 
 IGNOAPS cases use Ladakh's published entry requirements. SCSS cases deliberately use the Department of Posts October 2024 snapshot; they do not assert that every condition remains current in 2026. Financial approval, document authenticity and administrative discretion are outside scope. Revalidate sources before making current-policy claims.

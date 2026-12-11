@@ -1,0 +1,278 @@
+{
+  "$defs": {
+    "CaseReview": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "title": "Case Id",
+          "type": "string"
+        },
+        "case_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Case Sha256",
+          "type": "string"
+        },
+        "verification_status": {
+          "enum": [
+            "ai_researched",
+            "pending_review",
+            "human_verified"
+          ],
+          "title": "Verification Status",
+          "type": "string"
+        },
+        "research_origin": {
+          "const": "ai_assisted",
+          "title": "Research Origin",
+          "type": "string"
+        },
+        "audit_findings": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Audit Findings",
+          "type": "array"
+        },
+        "human_reviews": {
+          "items": {
+            "$ref": "#/$defs/HumanReview"
+          },
+          "title": "Human Reviews",
+          "type": "array"
+        }
+      },
+      "required": [
+        "case_id",
+        "case_sha256",
+        "verification_status",
+        "research_origin",
+        "audit_findings",
+        "human_reviews"
+      ],
+      "title": "CaseReview",
+      "type": "object"
+    },
+    "HumanReview": {
+      "additionalProperties": false,
+      "properties": {
+        "reviewer_id": {
+          "minLength": 1,
+          "title": "Reviewer Id",
+          "type": "string"
+        },
+        "reviewed_on": {
+          "title": "Reviewed On",
+          "type": "string"
+        },
+        "source_checked_on": {
+          "title": "Source Checked On",
+          "type": "string"
+        },
+        "source_urls": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Source Urls",
+          "type": "array"
+        },
+        "evidence": {
+          "minLength": 1,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "eligibility": {
+          "enum": [
+            "eligible",
+            "ineligible",
+            "unknown"
+          ],
+          "title": "Eligibility",
+          "type": "string"
+        },
+        "relevance": {
+          "anyOf": [
+            {
+              "maximum": 2,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Relevance"
+        },
+        "need_rationale": {
+          "minLength": 1,
+          "title": "Need Rationale",
+          "type": "string"
+        },
+        "support_audit": {
+          "minLength": 1,
+          "title": "Support Audit",
+          "type": "string"
+        },
+        "facts_supported": {
+          "title": "Facts Supported",
+          "type": "boolean"
+        },
+        "blinded_to_predictions_and_draft_labels": {
+          "title": "Blinded To Predictions And Draft Labels",
+          "type": "boolean"
+        },
+        "case_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Case Sha256",
+          "type": "string"
+        },
+        "query_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Query Sha256"
+        },
+        "base_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Base Sha256",
+          "type": "string"
+        },
+        "catalog_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Catalog Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reviewer_id",
+        "reviewed_on",
+        "source_checked_on",
+        "source_urls",
+        "evidence",
+        "confidence",
+        "eligibility",
+        "relevance",
+        "need_rationale",
+        "support_audit",
+        "facts_supported",
+        "blinded_to_predictions_and_draft_labels",
+        "case_sha256",
+        "query_sha256",
+        "base_sha256",
+        "catalog_sha256"
+      ],
+      "title": "HumanReview",
+      "type": "object"
+    },
+    "Query": {
+      "additionalProperties": false,
+      "properties": {
+        "query_id": {
+          "title": "Query Id",
+          "type": "string"
+        },
+        "citizen_family_id": {
+          "title": "Citizen Family Id",
+          "type": "string"
+        },
+        "need": {
+          "minLength": 1,
+          "title": "Need",
+          "type": "string"
+        },
+        "case_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Case Ids",
+          "type": "array"
+        },
+        "frozen_on": {
+          "title": "Frozen On",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "citizen_family_id",
+        "need",
+        "case_ids",
+        "frozen_on"
+      ],
+      "title": "Query",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "benchmark_version": {
+      "title": "Benchmark Version",
+      "type": "string"
+    },
+    "base_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Base Sha256",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Catalog Sha256",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "development_diagnostic",
+        "final_holdout"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/CaseReview"
+      },
+      "title": "Cases",
+      "type": "array"
+    },
+    "queries": {
+      "items": {
+        "$ref": "#/$defs/Query"
+      },
+      "title": "Queries",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "benchmark_version",
+    "base_sha256",
+    "catalog_sha256",
+    "role",
+    "cases",
+    "queries"
+  ],
+  "title": "ReviewLedger",
+  "type": "object"
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": "2.0",
+  "benchmark_version": "2.0.0-research",
+  "base_sha256": "2d874e48d46e85989dc35c1bc17bc9c3daf7de35d93068e9ef480772a7c7f9c9",
+  "catalog_sha256": "3abe642312bcef4f012e84c72c0446d91f56c6ff3f66abf5a0b074bb885ede96",
+  "role": "development_diagnostic",
+  "cases": [
+    {
+      "case_id": "pension_age_boundary",
+      "case_sha256": "76f82c0eb96f6da0815ccfced3b2b41a3a21893bafd8eebb6eda727515fc3a17",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Age/BPL boundary hypothesis is internally consistent; citizenship and residence/document proof are unsupported. Confirm complete current criteria with a human reviewer.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "pension_under_age",
+      "case_sha256": "0fd73dec10a2ee94e4a49f0897f2ab34d39c23ebe4e1d9fede7d2bf699f7311a",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Age59 supplies a decisive draft age failure, but no independent human verification or usefulness judgment exists. Do not generalize Ladakh source to every jurisdiction.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "pension_not_bpl",
+      "case_sha256": "55412d7db757a9c1de796ebb001a086da559795ddcc5e2a0f6b1778815d1031b",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Explicit BPL No is internally consistent with the draft failure; BPL certification is not verified by the engine.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "pension_bpl_unknown",
+      "case_sha256": "fb5958f48d1784b6ed20c818f78e579f639524c0ba57b2258c213a48b4ae8cfe",
+      "verification_status": "pending_review",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "BPL answer and ration-card availability are null. Keep Unknown; obtain fictional scenario clarification before source eligibility verification.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "savings_senior",
+      "case_sha256": "6c3b7723678aaf7f2c49dd60ccff4c8443a2f759a82eb0afda6ccc86156a710a",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Age65 qualifies via the draft age path; retirement benefits/time are populated although retired_civilian is false. Clarify whether these are extraneous facts or refer to another retirement type; do not silently repair.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "savings_retired_civilian",
+      "case_sha256": "b80f1e4cd5e4d28dd879d7c427058d36367406eac107d8008c12de370a641187",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Ten-day timing is within both recorded windows, but exact account/benefit dates, retirement type and applicable documentation need review. Catalog says one month; 2024 source summary says three.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "savings_alternative_nri",
+      "case_sha256": "045dd71b0087c135da7fdfa4e8c28781fc155d889de2ec877db41ec71df9f36f",
+      "verification_status": "ai_researched",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "NRI exclusion is a draft source judgment; state null is not evidence of NRI. Engine cannot evaluate NRI, deposit or retirement facts.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    },
+    {
+      "case_id": "savings_retirement_unknown",
+      "case_sha256": "da1724d4a55a869944e4359103f154706158811a4fa6c9f9c253fa42a9486ee6",
+      "verification_status": "pending_review",
+      "research_origin": "ai_assisted",
+      "audit_findings": [
+        "Retirement type/time/certificate are unknown despite specified benefit amount. Clarify the scenario. Preserve Unknown rather than inferring an alternative path.",
+        "No stated applicant need or independent relevance judgment. Human review, support audit and source revalidation remain outstanding.",
+        "Official source re-open attempted 2026-12-11 failed in browsing tool; prior 2026-12-10 evidence is retained, not claimed revalidated."
+      ],
+      "human_reviews": []
+    }
+  ],
+  "queries": []
+}
