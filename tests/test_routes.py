@@ -40,7 +40,8 @@ class TestRoutesAndHardening(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Government Scheme Finder", response.data)
-        self.assertIn(b"Citizen Eligibility Form", response.data)
+        self.assertIn(b"Your details", response.data)
+        self.assertNotIn(b"Citizen Eligibility Form", response.data)
         # Snapshot footer verification
         self.assertIn(
             b"Data from myscheme.gov.in, snapshot July 2026. Please confirm on the official website.",
@@ -1014,6 +1015,102 @@ class TestRoutesAndHardening(unittest.TestCase):
                 b"Data from myscheme.gov.in, snapshot August 2026. Please confirm on the official website.",
                 res.data,
             )
+
+    def test_phase_5_4b_discovery_form_structure_and_disclosure(self):
+        """Phase 5.4B: verify discovery hero, field order, Not sure defaults, disclosure state, and CSP safety."""
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+
+        # Discovery hero & 3-step reference sheet
+        self.assertIn("Find support. Know what matters.", html)
+        self.assertIn("A clearer path", html)
+
+        # Core field order: State -> Age -> Income -> Category/Community -> Gender
+        state_pos = html.index('id="struct-state"')
+        age_pos = html.index('id="struct-age"')
+        income_pos = html.index('id="struct-income"')
+        category_pos = html.index('id="struct-category"')
+        community_pos = html.index('id="struct-community"')
+        gender_pos = html.index('id="struct-gender"')
+        self.assertLess(state_pos, age_pos)
+        self.assertLess(age_pos, income_pos)
+        self.assertLess(income_pos, category_pos)
+        self.assertLess(category_pos, community_pos)
+        self.assertLess(community_pos, gender_pos)
+
+        # Native <details> progressive disclosure & accessible fieldsets
+        self.assertIn("Describe your situation (optional)", html)
+        self.assertIn("More about you (optional)", html)
+        self.assertIn('<legend class="form-legend">Education</legend>', html)
+        self.assertIn('<legend class="form-legend">Household and status</legend>', html)
+        self.assertIn('<legend class="form-legend">Work and residence</legend>', html)
+
+        # Education level remains visible inside Education group (no d-none)
+        self.assertIn('<div class="field-group" id="education-level-group">', html)
+
+        # Unanswered optional fields default to Not sure (value="") and optional <details> is collapsed
+        self.assertIn('<option value="" selected>Not sure</option>', html)
+        self.assertIn('<details class="optional-disclosure" >', html)
+
+        # Deferred extended criteria must NOT be in the HTML form
+        for forbidden in ('name="academic_percentage"', 'name="cgpa"', 'name="land_size"', 'name="residency_years"'):
+            self.assertNotIn(forbidden, html)
+
+        # Strict CSP: no inline styles
+        self.assertNotIn(" style=", html)
+
+        # Mobile/DOM reading order: hero -> applicant form -> 3-step process sheet
+        hero_pos = html.index("Find support. Know what matters.")
+        form_pos = html.index('id="checker-form"')
+        process_pos = html.index("A clearer path")
+        self.assertLess(hero_pos, form_pos)
+        self.assertLess(form_pos, process_pos)
+
+        # No-JS Tamil Nadu flow: Community dropdown is accessible in initial HTML (not d-none)
+        self.assertIn('<div class="field-group " id="tn-community-group">', html)
+
+        # Submitting an optional field reopens the "More about you (optional)" <details>
+        import re
+
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+        self.assertIsNotNone(csrf_match)
+        csrf_token = csrf_match.group(1)
+        post_res = self.client.post(
+            "/",
+            data={
+                "csrf_token": csrf_token,
+                "form_type": "structured",
+                "state": "Karnataka",
+                "age": "22",
+                "income": "200000",
+                "category": "OBC",
+                "gender": "FEMALE",
+                "farmer": "yes",
+            },
+        )
+        self.assertEqual(post_res.status_code, 200)
+        post_html = post_res.get_data(as_text=True)
+        self.assertIn('<details class="optional-disclosure" open>', post_html)
+
+        # No-JS Tamil Nadu submission: empty category + TN community succeeds and derives OBC
+        tn_res = self.client.post(
+            "/",
+            data={
+                "csrf_token": csrf_token,
+                "form_type": "structured",
+                "state": "Tamil Nadu",
+                "age": "22",
+                "income": "200000",
+                "category": "",
+                "community": "BC",
+                "gender": "FEMALE",
+            },
+        )
+        self.assertEqual(tn_res.status_code, 200)
+        tn_html = tn_res.get_data(as_text=True)
+        self.assertIn("Community (TN): <strong>BC</strong>", tn_html)
+        self.assertIn("Category: <strong>OBC</strong>", tn_html)
 
 
 if __name__ == "__main__":

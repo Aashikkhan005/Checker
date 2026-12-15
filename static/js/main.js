@@ -9,7 +9,6 @@ document.addEventListener("DOMContentLoaded", function () {
     initScoreChart();
     initModifyQueryButton();
     initTamilNaduCommunityToggle();
-    initEducationLevelToggle();
     initPossibleToggle();
     initTooltips();
 });
@@ -88,10 +87,15 @@ function initSubmitLoadingState() {
         form.addEventListener("submit", function () {
             const submitBtn = form.querySelector('button[type="submit"]');
             if (submitBtn) {
+                const formTypeInput = form.querySelector('input[name="form_type"]');
+                const isPrefill = formTypeInput && formTypeInput.value === "prefill";
+                const pendingText = isPrefill
+                    ? "Reading your description\u2026"
+                    : "Checking scheme conditions\u2026";
                 submitBtn.disabled = true;
                 submitBtn.innerHTML = `
                     <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                    Evaluating schemes...
+                    ${pendingText}
                 `;
             }
         });
@@ -211,35 +215,6 @@ function initTamilNaduCommunityToggle() {
     }
 
     stateSelect.addEventListener("change", function () {
-        updateVisibility(true);
-    });
-    updateVisibility(false);
-}
-
-/**
- * Handle conditional display for Education Level dropdown.
- * Show when Enrolled Student is Yes.
- */
-function initEducationLevelToggle() {
-    const studentSelect = document.getElementById("struct-student");
-    const eduGroup = document.getElementById("education-level-group");
-    const eduSelect = document.getElementById("struct-education-level");
-
-    if (!studentSelect || !eduGroup) return;
-
-    function updateVisibility(isUserChange = false) {
-        const isStudent = (studentSelect.value || "").trim().toLowerCase() === "yes";
-        if (isStudent) {
-            eduGroup.classList.remove("d-none");
-        } else {
-            eduGroup.classList.add("d-none");
-            if (isUserChange && eduSelect) {
-                eduSelect.value = "";
-            }
-        }
-    }
-
-    studentSelect.addEventListener("change", function () {
         updateVisibility(true);
     });
     updateVisibility(false);
