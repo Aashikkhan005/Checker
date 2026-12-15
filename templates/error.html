@@ -3,32 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ error_code }} - {{ error_title }} | Government Scheme Finder</title>
+    <title>{{ error_code }} - {{ error_title }} | Checker · Government Scheme Finder</title>
 
     <!-- Vendor CSS (Self-Hosted) -->
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
 </head>
 
-<body class="d-flex align-items-center justify-content-center min-vh-100">
-<div class="container py-5 text-center">
-    <div class="row justify-content-center">
-        <div class="col-md-8 col-lg-6">
-            <div class="card p-5 border-0 shadow-sm rounded-4">
-                <div class="display-1 fw-bold text-warning mb-2">{{ error_code }}</div>
-                <h1 class="h3 fw-bold text-dark mb-3">{{ error_title }}</h1>
-                <p class="text-muted mb-4">
-                    {{ error_message }}
-                </p>
-                <div>
-                    <a href="{{ url_for('main.index') }}" class="btn btn-primary-custom px-4 py-2">
-                        ← Back to Scheme Finder
-                    </a>
-                </div>
-            </div>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
+<header class="checker-header">
+    <div class="checker-shell checker-header-inner">
+        <a href="{{ url_for('main.index') }}" class="checker-brand" aria-label="Checker home">
+            <svg class="checker-logo-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect width="32" height="32" rx="8" fill="#155848"/>
+                <polyline points="22,8 10,8 10,24 22,24" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <polyline points="18,13 25,13 25,19 18,19" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="checker-wordmark">Checker</span>
+        </a>
+        <span class="checker-header-meta">Independent scheme discovery</span>
+    </div>
+</header>
+
+<main class="checker-shell checker-narrow" id="main-content">
+    <div class="search-container">
+        <p class="hero-eyebrow mb-2">Error {{ error_code }}</p>
+        <h1 class="h3 fw-bold mb-3">{{ error_title }}</h1>
+        <p class="text-secondary mb-4">
+            {{ error_message }}
+        </p>
+        <div>
+            <a href="{{ url_for('main.index') }}" class="btn btn-primary-custom">
+                ← Back to Checker
+            </a>
         </div>
     </div>
-</div>
+</main>
 </body>
 </html>
-

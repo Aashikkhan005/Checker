@@ -14,7 +14,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Government Scheme Finder</title>
+    <title>Checker · Government Scheme Finder</title>
 
     <!-- Vendor CSS (Self-Hosted) -->
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
@@ -28,17 +28,32 @@
 <body>
 <a href="#main-content" class="skip-link">Skip to main content</a>
 
-<div class="container py-4 py-md-5" id="main-content">
-    <div class="row justify-content-center">
-        <div class="col-lg-10 col-xl-9">
+<header class="checker-header">
+    <div class="checker-shell checker-header-inner">
+        <a href="{{ url_for('main.index') }}" class="checker-brand" aria-label="Checker home">
+            <svg class="checker-logo-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect width="32" height="32" rx="8" fill="#155848"/>
+                <polyline points="22,8 10,8 10,24 22,24" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <polyline points="18,13 25,13 25,19 18,19" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="checker-wordmark">Checker</span>
+        </a>
+        <span class="checker-header-meta">Independent scheme discovery</span>
+    </div>
+</header>
 
-            <!-- Hero Header -->
-            <header class="hero-banner text-center mb-4">
-                <h1 class="hero-title mb-2">🇮🇳 Government Scheme Finder</h1>
+<main class="checker-shell pb-4" id="main-content">
+    <div class="checker-grid">
+        <div>
+
+            <!-- Editorial Hero Header -->
+            <section class="hero-banner" aria-label="Introduction">
+                <p class="hero-eyebrow">Clarity before you apply</p>
+                <h1 class="hero-title">Government Scheme Finder</h1>
                 <p class="hero-subtitle">
                     Check which Indian government schemes you may qualify for, using data from myscheme.gov.in.
                 </p>
-            </header>
+            </section>
 
             <!-- Search Section -->
             <section class="search-container mb-4" aria-label="Citizen Search Input">
@@ -640,14 +655,19 @@
             {% endif %}
 
             <!-- Clean Statutory Footer -->
-            <footer class="text-center py-4 border-top mt-5">
-                <p class="mb-1 text-secondary">{% if snapshot_month %}Data from myscheme.gov.in, snapshot {{ snapshot_month }}. Please confirm on the official website.{% else %}Data from myscheme.gov.in. Please confirm on the official website.{% endif %}</p>
-                <p class="small text-muted mb-0">© 2026 Government Scheme Finder | Indian Civic Technology Platform</p>
+            <footer class="checker-footer">
+                <div class="checker-footer-grid">
+                    <div>
+                        <p class="fw-semibold text-dark mb-1">Checker · Independent scheme discovery</p>
+                        <p class="mb-0">{% if snapshot_month %}Data from myscheme.gov.in, snapshot {{ snapshot_month }}. Please confirm on the official website.{% else %}Data from myscheme.gov.in. Please confirm on the official website.{% endif %}</p>
+                    </div>
+                    <p class="mb-0">Confirm current conditions with the official department.</p>
+                </div>
             </footer>
 
         </div>
     </div>
-</div>
+</main>
 
 <!-- Vendor JS Bundle (Bootstrap Self-Hosted + Custom Controller) -->
 <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}" nonce="{{ csp_nonce() }}"></script>
