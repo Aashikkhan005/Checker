@@ -1,0 +1,202 @@
+{% macro render_scheme_card(s, outcome) %}
+{% set is_likely = (outcome == 'likely') %}
+<article class="scheme-card {{ 'scheme-card-likely' if is_likely else 'scheme-card-possible' }}"
+         data-outcome="{{ 'Likely eligible' if is_likely else 'Possible' }}"
+         aria-label="{{ s.name }}">
+    <div class="scheme-card-top">
+        <span class="status-pill {{ 'status-pill-likely' if is_likely else 'status-pill-possible' }}">
+            {% if is_likely %}
+            <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Likely eligible
+            {% else %}
+            <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+                <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
+            </svg>
+            Possible
+            {% endif %}
+        </span>
+        {% if s.level_or_state or s.type %}
+        <span class="scheme-jurisdiction">
+            {% if s.level_or_state %}{{ s.level_or_state }}{% endif %}{% if s.level_or_state and s.type %} &middot; {% endif %}{% if s.type %}{{ s.type }}{% endif %}
+        </span>
+        {% endif %}
+    </div>
+
+    <div class="scheme-card-head">
+        <h3 class="scheme-title">{{ s.name }}</h3>
+        {% if s.ministry or s.department %}
+        <p class="scheme-ministry">{{ s.ministry or s.department }}</p>
+        {% endif %}
+    </div>
+
+    {% if s.description %}
+    <div class="scheme-description scheme-overview-preview">
+        {{ s.description|safe_markdown }}
+    </div>
+    {% endif %}
+
+    <div class="scheme-evidence-block">
+        <h4 class="evidence-heading">What matches your details</h4>
+        {% if s.matched_reasons %}
+        <p class="evidence-lead">
+            <svg class="evidence-check-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>{{ s.matched_reasons[0] }}</span>
+        </p>
+        {% if s.matched_reasons|length > 1 %}
+        <p class="evidence-more">+ {{ s.matched_reasons|length - 1 }} more matched condition{{ 's' if (s.matched_reasons|length - 1) != 1 else '' }} in details below.</p>
+        {% endif %}
+        {% else %}
+        <p class="evidence-empty">No conditions confirmed yet.</p>
+        {% endif %}
+    </div>
+
+    {% if s.unknown_reasons %}
+    <div class="scheme-needs-checking">
+        <h4 class="needs-checking-heading">Needs checking</h4>
+        <div class="needs-checking-callout">
+            <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+                <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
+            </svg>
+            <span>{{ s.unknown_reasons[0] }}</span>
+        </div>
+        {% if s.unknown_reasons|length > 1 %}
+        <p class="needs-checking-more">More conditions to check ({{ s.unknown_reasons|length - 1 }}) &mdash; open details below.</p>
+        {% endif %}
+        <p class="needs-checking-helper">Some conditions need more information; others need confirmation from the department.</p>
+    </div>
+    {% endif %}
+
+    <details class="scheme-details-disclosure">
+        <summary class="scheme-details-summary">Scheme details and requirements</summary>
+        <div class="scheme-details-body">
+            {% set has_record_details = s.description or s.benefits or s.documents or s.application_process or s.matched_reasons or s.unknown_reasons %}
+            {% if not has_record_details %}
+            <p class="text-secondary mb-2">Not listed in the available record. Check the official source.</p>
+            {% else %}
+                {% if s.description %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Overview</h5>
+                    <div class="scheme-description">{{ s.description|safe_markdown }}</div>
+                </div>
+                {% endif %}
+
+                {% if s.benefits %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Official Entitlements &amp; Benefits</h5>
+                    <div class="detail-markdown">{{ s.benefits|safe_markdown }}</div>
+                </div>
+                {% endif %}
+
+                {% if s.matched_reasons %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Satisfied Eligibility Criteria</h5>
+                    <ul class="reasons-list">
+                        {% for m in s.matched_reasons %}
+                        <li>{{ m }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if s.unknown_reasons %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Needs Checking / Unstated Criteria</h5>
+                    <ul class="unknown-reasons-list">
+                        {% for u in s.unknown_reasons %}
+                        <li>{{ u }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if s.documents %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Required Documents</h5>
+                    <div class="detail-markdown pre-line-text">{{ s.documents|safe_markdown }}</div>
+                </div>
+                {% endif %}
+
+                {% if s.application_process %}
+                <div class="detail-subsection">
+                    <h5 class="detail-subheading">Application Process</h5>
+                    <div class="detail-markdown pre-line-text">{{ s.application_process|safe_markdown }}</div>
+                </div>
+                {% endif %}
+            {% endif %}
+
+            <div class="detail-meta-row">
+                <span>Rules matched: {{ s.rules_matched }}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span title="a ranking aid, not a probability" data-bs-toggle="tooltip">Relevance: {{ s.relevance }} &mdash; a sorting aid, not an eligibility probability.</span>
+            </div>
+        </div>
+    </details>
+
+    <div class="scheme-card-footer">
+        {% set safe_official = s.official_url|safe_url if s.official_url else None %}
+        {% set safe_apply = s.apply_url|safe_url if s.apply_url else None %}
+
+        {% if safe_official or safe_apply %}
+        <div class="scheme-actions-row">
+            {% if safe_official %}
+            {% set official_type = safe_official|apply_url_type %}
+            {% set official_label = 'Official information' if official_type == 'gov' else 'Scheme information source' %}
+            <div class="apply-link-group">
+                <a href="{{ safe_official }}" target="_blank" rel="noopener noreferrer" class="btn-source-outline"
+                   aria-label="{{ official_label }} for {{ s.name }} (opens in new tab)">
+                    {{ official_label }} &#8599;
+                </a>
+                {% if official_type == 'pdf' %}
+                <span class="badge badge-pdf">PDF form</span>
+                {% elif official_type == 'external' %}
+                <span class="badge badge-external">External site - check before entering personal details</span>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if safe_apply %}
+            {% set url_type = safe_apply|apply_url_type %}
+            {% if url_type == 'pdf' %}
+                {% set badge_text = 'PDF form' %}
+                {% set badge_cls = 'badge-pdf' %}
+            {% elif url_type == 'gov' %}
+                {% set badge_text = 'Government site' %}
+                {% set badge_cls = 'badge-gov' %}
+            {% else %}
+                {% set badge_text = 'External site - check before entering personal details' %}
+                {% set badge_cls = 'badge-external' %}
+            {% endif %}
+            <div class="apply-link-group">
+                <a href="{{ safe_apply }}" target="_blank" rel="noopener noreferrer" class="btn-source-secondary"
+                   aria-label="Apply or department link for {{ s.name }} (opens in new tab)">
+                    Apply / department link &#8599;
+                </a>
+                <span class="badge {{ badge_cls }}">{{ badge_text }}</span>
+            </div>
+            {% endif %}
+        </div>
+        {% else %}
+        <p class="scheme-link-unavailable">Official link unavailable in this record.</p>
+        {% endif %}
+
+        <div class="scheme-provenance-row">
+            <span>Confirm current conditions with the responsible department. Check destination URLs carefully; apply only through official government websites.</span>
+            <span>
+                {% if s.audit_date %}
+                Catalog review date: <strong>{{ s.audit_date }}</strong>
+                {% else %}
+                Review date not available
+                {% endif %}
+            </span>
+        </div>
+    </div>
+</article>
+{% endmacro %}

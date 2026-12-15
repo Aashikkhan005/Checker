@@ -1,3 +1,4 @@
+{% from "_scheme_card.html" import render_scheme_card %}
 {% macro pagination_button(likely_page, possible_page, label) %}
 <form method="POST" action="{{ url_for('main.index') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -399,315 +400,154 @@
 
             <!-- Results Section -->
             {% if has_searched and not gate_message %}
-
-                <!-- Results Summary Line -->
-                <div class="results-summary text-muted mb-3">
-                    <p class="mb-0">{{ total_ineligible }} schemes were excluded because a stated condition does not match</p>
-                </div>
-
-                <!-- Case 1: Likely Eligible Schemes -->
-                {% if likely_eligible %}
-                <section id="likely-eligible-section" aria-labelledby="likely-eligible-schemes-heading" class="mb-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h2 id="likely-eligible-schemes-heading" class="h4 mb-0 text-success fw-bold">
-                            ✅ Likely Eligible Schemes ({{ likely_pagination.total_items }})
-                        </h2>
-                        <span class="text-muted small">Showing {{ likely_pagination.start_item }}-{{ likely_pagination.end_item }} of {{ likely_pagination.total_items }}</span>
+            <section class="results-section" aria-labelledby="results-heading">
+                <header class="results-header">
+                    <p class="results-eyebrow">Your scheme options</p>
+                    <h2 id="results-heading" class="results-heading" tabindex="-1">Clarity for your next step.</h2>
+                    <p class="results-subtitle">Understand what matches, what is missing and where to confirm.</p>
+                    <div class="results-tier-pills">
+                        <span class="status-pill status-pill-likely">
+                            <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            Likely eligible: {{ likely_pagination.total_items }}
+                        </span>
+                        <span class="status-pill status-pill-possible">
+                            <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5"/>
+                                <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+                                <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
+                            </svg>
+                            Possible: {{ possible_pagination.total_items }}
+                        </span>
                     </div>
+                </header>
 
-                    {% for s in likely_eligible %}
-                    <article class="scheme-card border-success" data-outcome="Likely eligible" aria-label="{{ s.name }}">
-                        <div class="scheme-card-header mb-2">
-                            <div>
-                                <h3 class="scheme-title">{{ s.name }}</h3>
-                                <span class="scheme-type-badge">{{ s.type }}</span>
-                                <span class="badge bg-success text-white ms-1">Likely eligible</span>
-                                {% if s.ministry or s.department %}
-                                <span class="badge bg-light text-dark border ms-1">{{ s.ministry or s.department }}</span>
-                                {% endif %}
-                                {% if s.level_or_state %}
-                                <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
-                                {% endif %}
+                <div class="results-layout">
+                    <!-- Future Profile-Rail Area (full profile summary rebuild deferred) -->
+                    <aside class="results-rail" aria-label="Results guide">
+                        <div class="results-rail-guide">
+                            <h3 class="results-rail-title">Read the result, not a prediction.</h3>
+                            <p class="results-rail-copy">
+                                <strong>Likely eligible:</strong> checked conditions appear to match your entered details.
+                            </p>
+                            <p class="results-rail-copy">
+                                <strong>Possible:</strong> more information or confirmation from the department is needed.
+                            </p>
+                            <p class="results-rail-copy mb-0">
+                                Neither is an approval.
+                            </p>
+                        </div>
+                    </aside>
+
+                    <div class="results-main">
+                        <!-- Case 1: Likely Eligible Schemes -->
+                        {% if likely_eligible %}
+                        <section id="likely-eligible-section" aria-labelledby="likely-eligible-schemes-heading" class="results-tier-section">
+                            <div class="results-tier-header">
+                                <h2 id="likely-eligible-schemes-heading" class="results-tier-title">
+                                    Likely Eligible Schemes ({{ likely_pagination.total_items }})
+                                </h2>
+                                <span class="results-showing">Showing {{ likely_pagination.start_item }}-{{ likely_pagination.end_item }} of {{ likely_pagination.total_items }}</span>
                             </div>
-                            <div class="text-end">
-                                <span class="badge bg-light text-dark border">Rules matched: {{ s.rules_matched }}</span>
-                                <span class="badge bg-secondary-subtle text-secondary border" title="a ranking aid, not a probability" data-bs-toggle="tooltip">Relevance: {{ s.relevance }}</span>
-                            </div>
-                        </div>
+                            <p class="results-tier-note">Checked conditions appear to match your entered details. Confirm full requirements on the official portal.</p>
 
-                        {% if s.description %}
-                        <div class="scheme-description mb-2">
-                            <strong>Overview:</strong> {{ s.description|safe_markdown }}
-                        </div>
-                        {% endif %}
-
-                        {% if s.benefits %}
-                        <div class="mb-2 small">
-                            <strong>Official Entitlements & Benefits:</strong>
-                            <div class="text-success-emphasis fw-medium">{{ s.benefits|safe_markdown }}</div>
-                        </div>
-                        {% endif %}
-
-                        {% if s.documents %}
-                        <div class="scheme-documents mb-2">
-                            <strong>Required Documents:</strong>
-                            <div class="small text-secondary mt-1 pre-line-text">{{ s.documents|safe_markdown }}</div>
-                        </div>
-                        {% endif %}
-
-                        {% if s.application_process %}
-                        <div class="mb-2 small text-muted">
-                            <strong>Application Process:</strong>
-                            <div class="mt-1 pre-line-text">{{ s.application_process|safe_markdown }}</div>
-                        </div>
-                        {% endif %}
-
-                        <div class="reasons-box-success mb-3">
-                            <strong class="d-block mb-1">Satisfied Eligibility Criteria:</strong>
-                            <ul class="reasons-list">
-                                {% for m in s.matched_reasons %}
-                                <li>✓ {{ m }}</li>
+                            <div class="scheme-cards-stack">
+                                {% for s in likely_eligible %}
+                                {{ render_scheme_card(s, 'likely') }}
                                 {% endfor %}
-                            </ul>
-                        </div>
-
-                        <div class="scheme-card-footer pt-3 border-top mt-3">
-                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    {% if s.official_url and (s.official_url|safe_url) %}
-                                    <a href="{{ s.official_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary"
-                                       aria-label="View on MyScheme (official portal) for {{ s.name }}">
-                                        View on MyScheme (official portal) ↗
-                                    </a>
-                                    {% endif %}
-
-                                    {% if s.apply_url and (s.apply_url|safe_url) %}
-                                    {% set safe_apply = s.apply_url|safe_url %}
-                                    {% set url_type = safe_apply|apply_url_type %}
-                                    {% if url_type == 'pdf' %}
-                                        {% set badge_text = 'PDF form' %}
-                                        {% set badge_cls = 'badge-pdf' %}
-                                    {% elif url_type == 'gov' %}
-                                        {% set badge_text = 'Government site' %}
-                                        {% set badge_cls = 'badge-gov' %}
-                                    {% else %}
-                                        {% set badge_text = 'External site - check before entering personal details' %}
-                                        {% set badge_cls = 'badge-external' %}
-                                    {% endif %}
-                                    <div class="d-inline-flex flex-wrap align-items-center gap-1">
-                                        <a href="{{ safe_apply }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary"
-                                           aria-label="Apply or department link for {{ s.name }}">
-                                            Apply / department link ↗
-                                        </a>
-                                        <span class="badge {{ badge_cls }}">{{ badge_text }}</span>
-                                    </div>
-                                    {% endif %}
-                                </div>
-
-                                {% if s.audit_date %}
-                                <small class="text-muted">Updated: <strong>{{ s.audit_date }}</strong></small>
-                                {% endif %}
                             </div>
 
-                            <div class="scheme-footer-note">
-                                Apply only through official government websites.
-                            </div>
-                        </div>
-                    </article>
-                    {% endfor %}
-
-                    <!-- Likely Eligible Pagination -->
-                    {% if likely_pagination.total_pages > 1 %}
-                    <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Likely eligible pagination">
-                        <div>
-                            {% if likely_pagination.has_prev %}
-                            {{ pagination_button(likely_pagination.prev_page, possible_pagination.page, '← Previous') }}
-                            {% else %}
-                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
-                            {% endif %}
-                        </div>
-                        <span class="small text-muted">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }}</span>
-                        <div>
-                            {% if likely_pagination.has_next %}
-                            {{ pagination_button(likely_pagination.next_page, possible_pagination.page, 'Next →') }}
-                            {% else %}
-                            <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
-                            {% endif %}
-                        </div>
-                    </nav>
-                    {% endif %}
-                </section>
-                {% endif %}
-
-                <!-- Case 2: Possible Schemes (Need Review / Unparsed Criteria) -->
-                {% if possible_pagination.total_items > 0 %}
-                <section id="possible-section" aria-labelledby="possible-schemes-heading" class="mb-4">
-                    {% if likely_pagination.total_items == 0 %}
-                    <div class="alert alert-info mb-3" role="alert" id="no-likely-message">
-                        No schemes clearly match your profile. These may apply - please read the conditions.
-                    </div>
-                    {% else %}
-                    <div class="mb-3">
-                        <button type="button" id="toggle-possible-btn" class="btn btn-outline-primary btn-sm" aria-expanded="false" data-count="{{ possible_pagination.total_items }}">
-                            Show {{ possible_pagination.total_items }} more schemes that may apply (check the conditions)
-                        </button>
-                    </div>
-                    {% endif %}
-
-                    <div id="possible-schemes-wrapper" class="{% if likely_pagination.total_items > 0 %}possible-collapsed{% endif %}">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h2 id="possible-schemes-heading" class="h4 mb-0 text-primary fw-bold">
-                                🔍 Possible Schemes ({{ possible_pagination.total_items }})
-                            </h2>
-                            <span class="text-muted small">Showing {{ possible_pagination.start_item }}-{{ possible_pagination.end_item }} of {{ possible_pagination.total_items }}</span>
-                        </div>
-
-                        {% for s in possible %}
-                        <article class="scheme-card" data-outcome="Possible" aria-label="{{ s.name }}">
-                            <div class="scheme-card-header mb-2">
+                            <!-- Likely Eligible Pagination -->
+                            {% if likely_pagination.total_pages > 1 %}
+                            <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Likely eligible pagination">
                                 <div>
-                                    <h3 class="scheme-title">{{ s.name }}</h3>
-                                    <span class="scheme-type-badge">{{ s.type }}</span>
-                                    <span class="badge bg-info-subtle text-dark border ms-1">Possible</span>
-                                    {% if s.ministry or s.department %}
-                                    <span class="badge bg-light text-dark border ms-1">{{ s.ministry or s.department }}</span>
-                                    {% endif %}
-                                    {% if s.level_or_state %}
-                                    <span class="badge bg-secondary-subtle text-secondary border ms-1">{{ s.level_or_state }}</span>
+                                    {% if likely_pagination.has_prev %}
+                                    {{ pagination_button(likely_pagination.prev_page, possible_pagination.page, '← Previous') }}
+                                    {% else %}
+                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
                                     {% endif %}
                                 </div>
-                                <div class="text-end">
-                                    <span class="badge bg-light text-dark border">Rules matched: {{ s.rules_matched }}</span>
-                                    <span class="badge bg-secondary-subtle text-secondary border" title="a ranking aid, not a probability" data-bs-toggle="tooltip">Relevance: {{ s.relevance }}</span>
-                                </div>
-                            </div>
-
-                            {% if s.description %}
-                            <div class="scheme-description mb-2">
-                                <strong>Overview:</strong> {{ s.description|safe_markdown }}
-                            </div>
-                            {% endif %}
-
-                            {% if s.benefits %}
-                            <div class="mb-2 small">
-                                <strong>Official Entitlements & Benefits:</strong>
-                                <div class="text-success-emphasis fw-medium">{{ s.benefits|safe_markdown }}</div>
-                            </div>
-                            {% endif %}
-
-                            {% if s.documents %}
-                            <div class="scheme-documents mb-2">
-                                <strong>Required Documents:</strong>
-                                <div class="small text-secondary mt-1 pre-line-text">{{ s.documents|safe_markdown }}</div>
-                            </div>
-                            {% endif %}
-
-                            {% if s.unknown_reasons %}
-                            <div class="alert alert-secondary py-2 px-3 small mb-2">
-                                <strong>Unstated / Review Criteria:</strong>
-                                <ul class="mb-0 ps-3">
-                                    {% for u in s.unknown_reasons %}
-                                    <li>{{ u }}</li>
-                                    {% endfor %}
-                                </ul>
-                            </div>
-                            {% endif %}
-
-                            {% if s.matched_reasons %}
-                            <div class="reasons-box-success mb-3">
-                                <strong class="d-block mb-1">Satisfied Criteria:</strong>
-                                <ul class="reasons-list">
-                                    {% for m in s.matched_reasons %}
-                                    <li>✓ {{ m }}</li>
-                                    {% endfor %}
-                                </ul>
-                            </div>
-                            {% endif %}
-
-                            <div class="scheme-card-footer pt-3 border-top mt-3">
-                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                                    <div class="d-flex flex-wrap align-items-center gap-2">
-                                        {% if s.official_url and (s.official_url|safe_url) %}
-                                        <a href="{{ s.official_url|safe_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary"
-                                           aria-label="View on MyScheme (official portal) for {{ s.name }}">
-                                            View on MyScheme (official portal) ↗
-                                        </a>
-                                        {% endif %}
-
-                                        {% if s.apply_url and (s.apply_url|safe_url) %}
-                                        {% set safe_apply = s.apply_url|safe_url %}
-                                        {% set url_type = safe_apply|apply_url_type %}
-                                        {% if url_type == 'pdf' %}
-                                            {% set badge_text = 'PDF form' %}
-                                            {% set badge_cls = 'badge-pdf' %}
-                                        {% elif url_type == 'gov' %}
-                                            {% set badge_text = 'Government site' %}
-                                            {% set badge_cls = 'badge-gov' %}
-                                        {% else %}
-                                            {% set badge_text = 'External site - check before entering personal details' %}
-                                            {% set badge_cls = 'badge-external' %}
-                                        {% endif %}
-                                        <div class="d-inline-flex flex-wrap align-items-center gap-1">
-                                            <a href="{{ safe_apply }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary"
-                                               aria-label="Apply or department link for {{ s.name }}">
-                                                Apply / department link ↗
-                                            </a>
-                                            <span class="badge {{ badge_cls }}">{{ badge_text }}</span>
-                                        </div>
-                                        {% endif %}
-                                    </div>
-
-                                    {% if s.audit_date %}
-                                    <small class="text-muted">Updated: <strong>{{ s.audit_date }}</strong></small>
+                                <span class="small text-muted">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }}</span>
+                                <div>
+                                    {% if likely_pagination.has_next %}
+                                    {{ pagination_button(likely_pagination.next_page, possible_pagination.page, 'Next →') }}
+                                    {% else %}
+                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
                                     {% endif %}
                                 </div>
-
-                                <div class="scheme-footer-note">
-                                    Apply only through official government websites.
-                                </div>
-                            </div>
-                        </article>
-                        {% endfor %}
-
-                        <!-- Possible Schemes Pagination -->
-                        {% if possible_pagination.total_pages > 1 %}
-                        <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Possible schemes pagination">
-                            <div>
-                                {% if possible_pagination.has_prev %}
-                                {{ pagination_button(likely_pagination.page, possible_pagination.prev_page, '← Previous') }}
-                                {% else %}
-                                <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
-                                {% endif %}
-                            </div>
-                            <span class="small text-muted">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }}</span>
-                            <div>
-                                {% if possible_pagination.has_next %}
-                                {{ pagination_button(likely_pagination.page, possible_pagination.next_page, 'Next →') }}
-                                {% else %}
-                                <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
-                                {% endif %}
-                            </div>
-                        </nav>
+                            </nav>
+                            {% endif %}
+                        </section>
                         {% endif %}
+
+                        <!-- Case 2: Possible Schemes (Always visible without JS) -->
+                        {% if possible_pagination.total_items > 0 %}
+                        <section id="possible-section" aria-labelledby="possible-schemes-heading" class="results-tier-section">
+                            {% if likely_pagination.total_items == 0 %}
+                            <div class="no-likely-callout" role="status" id="no-likely-message">
+                                No schemes clearly match your profile. These may apply - please read the conditions.
+                            </div>
+                            {% endif %}
+
+                            <div class="results-tier-header">
+                                <h2 id="possible-schemes-heading" class="results-tier-title">
+                                    Possible Schemes ({{ possible_pagination.total_items }})
+                                </h2>
+                                <span class="results-showing">Showing {{ possible_pagination.start_item }}-{{ possible_pagination.end_item }} of {{ possible_pagination.total_items }}</span>
+                            </div>
+                            <p class="results-tier-note">One or more conditions are missing from your details or need confirmation from the department.</p>
+
+                            <div class="scheme-cards-stack">
+                                {% for s in possible %}
+                                {{ render_scheme_card(s, 'possible') }}
+                                {% endfor %}
+                            </div>
+
+                            <!-- Possible Schemes Pagination -->
+                            {% if possible_pagination.total_pages > 1 %}
+                            <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Possible schemes pagination">
+                                <div>
+                                    {% if possible_pagination.has_prev %}
+                                    {{ pagination_button(likely_pagination.page, possible_pagination.prev_page, '← Previous') }}
+                                    {% else %}
+                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                                    {% endif %}
+                                </div>
+                                <span class="small text-muted">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }}</span>
+                                <div>
+                                    {% if possible_pagination.has_next %}
+                                    {{ pagination_button(likely_pagination.page, possible_pagination.next_page, 'Next →') }}
+                                    {% else %}
+                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                                    {% endif %}
+                                </div>
+                            </nav>
+                            {% endif %}
+                        </section>
+                        {% endif %}
+
+                        <!-- Case 3: Zero Eligible Schemes -->
+                        {% if not eligible %}
+                        <section class="empty-state-card mb-4" aria-label="No Results Found">
+                            <h2 class="h4 fw-bold text-dark mb-2">No matching schemes found in this check</h2>
+                            <p class="text-secondary max-w-lg mx-auto mb-3">
+                                No schemes in the available catalog matched your entered details.
+                                Some schemes have conditions this tool cannot check automatically&mdash;review your details above or confirm directly with the relevant department.
+                            </p>
+                            <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
+                                Check your details
+                            </button>
+                        </section>
+                        {% endif %}
+
+                        <!-- Unobtrusive Excluded Aggregate Count -->
+                        <div class="results-summary">
+                            <p class="mb-0">{{ total_ineligible }} schemes were excluded because a stated condition does not match</p>
+                        </div>
                     </div>
-                </section>
-                {% endif %}
-
-                <!-- Case 3: Zero Eligible Schemes -->
-                {% if not eligible %}
-                <section class="empty-state-card mb-4" aria-label="No Results Found">
-                    <div class="empty-state-icon">🔍</div>
-                    <h2 class="h4 fw-bold text-dark mb-2">No Matching Schemes Found</h2>
-                    <p class="text-secondary max-w-lg mx-auto mb-3">
-                        Based on statutory criteria, none of the government schemes in the catalog currently match the evaluated profile.
-                        Try adjusting income thresholds or checking state eligibility in the search form above.
-                    </p>
-                    <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
-                        Modify Query
-                    </button>
-                </section>
-                {% endif %}
-
+                </div>
+            </section>
             {% endif %}
 
             <!-- Clean Statutory Footer -->

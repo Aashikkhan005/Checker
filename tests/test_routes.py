@@ -762,8 +762,8 @@ class TestRoutesAndHardening(unittest.TestCase):
         # Verify summary line is present
         self.assertIn("schemes were excluded because a stated condition does not match", html)
 
-    def test_possible_schemes_collapsed_by_default(self):
-        """Ensure Possible section is collapsed by default behind the toggle button when likely > 0."""
+    def test_possible_schemes_visible_without_js(self):
+        """Phase 5.4C1: Ensure Possible section is visible and accessible without JS when likely > 0."""
         self.app.config["WTF_CSRF_ENABLED"] = False
         client = self.app.test_client()
 
@@ -780,9 +780,10 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         html = res.data.decode()
-        self.assertIn('id="toggle-possible-btn"', html)
-        self.assertIn("more schemes that may apply (check the conditions)", html)
-        self.assertIn("possible-collapsed", html)
+        self.assertIn('id="likely-eligible-section"', html)
+        self.assertIn('id="possible-section"', html)
+        self.assertNotIn('id="toggle-possible-btn"', html)
+        self.assertNotIn("possible-collapsed", html)
 
     def test_possible_schemes_auto_expand_when_likely_is_zero(self):
         """Ensure Possible section auto-expands and displays clear message when likely eligible count is 0."""
@@ -882,12 +883,16 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.data.decode()
 
-        # Official portal label
-        self.assertIn("View on MyScheme (official portal)", html)
+        # Official information label (neutral)
+        self.assertIn("Official information", html)
+        self.assertNotIn("View on MyScheme (official portal)", html)
         # Apply link label
         self.assertIn("Apply / department link", html)
         # Card footer note
-        self.assertIn("Apply only through official government websites.", html)
+        self.assertIn(
+            "Confirm current conditions with the responsible department. Check destination URLs carefully; apply only through official government websites.",
+            html,
+        )
         # Badges present in search results
         self.assertIn("Government site", html)
         self.assertIn("PDF form", html)
@@ -1111,6 +1116,170 @@ class TestRoutesAndHardening(unittest.TestCase):
         tn_html = tn_res.get_data(as_text=True)
         self.assertIn("Community (TN): <strong>BC</strong>", tn_html)
         self.assertIn("Category: <strong>OBC</strong>", tn_html)
+
+    def test_phase_5_4c1_results_layout_macro_order_and_safety(self):
+        """Phase 5.4C1: verify results layout, shared card macro, exact backend sequence/pagination order, source labels, safe links, and empty tiers."""
+        import html as html_lib
+        import re
+
+        from app.models import Scheme, UserProfile
+        from app.services.eligibility import evaluate_all, load_schemes
+        from app.services.scoring import default_scorer
+
+        # 1. Exact sequence order and pagination parity against backend evaluate_all + default_scorer
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+        payload = {
+            "age": 20,
+            "income": 250000,
+            "category": "SC",
+            "gender": "FEMALE",
+            "state": "Maharashtra",
+        }
+        user = UserProfile(age=20, income=250000, category="SC", gender="FEMALE", state="Maharashtra")
+        likely_res, possible_res, _ = evaluate_all(user, load_schemes())
+        scored_likely = default_scorer.score_results(user, likely_res)
+        scored_possible = default_scorer.score_results(user, possible_res)
+
+        web_res = client.post("/", data={"form_type": "structured", **{k: str(v) for k, v in payload.items()}})
+        self.assertEqual(web_res.status_code, 200)
+        html = web_res.get_data(as_text=True)
+
+        self.assertIn("Clarity for your next step.", html)
+        self.assertIn('class="results-rail"', html)
+        self.assertIn("Read the result, not a prediction.", html)
+        self.assertIn(f"Likely Eligible Schemes ({len(scored_likely)})", html)
+        self.assertIn(f"Possible Schemes ({len(scored_possible)})", html)
+        self.assertNotIn(" style=", html)
+
+        likely_sec = html.split('id="likely-eligible-section"')[1].split('id="possible-section"')[0]
+        possible_sec = html.split('id="possible-section"')[1]
+        rendered_likely_p1 = [
+            html_lib.unescape(n) for n in re.findall(r'<h3 class="scheme-title">(.*?)</h3>', likely_sec)
+        ]
+        rendered_possible_p1 = [
+            html_lib.unescape(n) for n in re.findall(r'<h3 class="scheme-title">(.*?)</h3>', possible_sec)
+        ]
+        self.assertEqual(rendered_likely_p1, [r.scheme.name for r in scored_likely[:20]])
+        self.assertEqual(rendered_possible_p1, [r.scheme.name for r in scored_possible[:20]])
+
+        # Page 2 independent pagination order parity
+        web_res_p2 = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                **{k: str(v) for k, v in payload.items()},
+                "page_likely": "2",
+                "page_possible": "2",
+            },
+        )
+        self.assertEqual(web_res_p2.status_code, 200)
+        html_p2 = web_res_p2.get_data(as_text=True)
+        likely_sec_p2 = html_p2.split('id="likely-eligible-section"')[1].split('id="possible-section"')[0]
+        possible_sec_p2 = html_p2.split('id="possible-section"')[1]
+        rendered_likely_p2 = [
+            html_lib.unescape(n) for n in re.findall(r'<h3 class="scheme-title">(.*?)</h3>', likely_sec_p2)
+        ]
+        rendered_possible_p2 = [
+            html_lib.unescape(n) for n in re.findall(r'<h3 class="scheme-title">(.*?)</h3>', possible_sec_p2)
+        ]
+        self.assertEqual(rendered_likely_p2, [r.scheme.name for r in scored_likely[20:40]])
+        self.assertEqual(rendered_possible_p2, [r.scheme.name for r in scored_possible[20:40]])
+
+        # 2. Controlled mock catalog: neutral source labels, external warnings, unsafe links, full details, unresolved conditions
+        mock_schemes = [
+            Scheme(
+                id="likely-gov",
+                name="Likely Gov Scheme",
+                min_age=18,
+                max_age=30,
+                max_income=300000,
+                description="Overview text for likely scheme.",
+                benefits="Rs. 10000 annual grant",
+                documents="Income certificate",
+                application_process="Apply online at state portal",
+                official_url="https://myscheme.gov.in/schemes/likely-full",
+                apply_url="javascript:alert(1)",
+                last_verified="2026-07-10",
+            ),
+            Scheme(
+                id="likely-external",
+                name="Likely External Source Scheme",
+                min_age=18,
+                max_age=30,
+                max_income=300000,
+                description="Third-party informational source.",
+                official_url="https://example-ngo.org/scheme-info",
+            ),
+            Scheme(
+                id="possible-missing",
+                name="Possible Missing Link Scheme",
+                min_age=18,
+                student_required=True,
+                description="Needs student verification.",
+                official_url="javascript:alert(2)",
+                apply_url=None,
+            ),
+        ]
+        with patch("app.routes.load_schemes", return_value=mock_schemes):
+            mock_res = client.post(
+                "/",
+                data={
+                    "form_type": "structured",
+                    "age": "22",
+                    "income": "200000",
+                    "category": "GENERAL",
+                    "gender": "FEMALE",
+                    "state": "Karnataka",
+                },
+            )
+            self.assertEqual(mock_res.status_code, 200)
+            mock_html = mock_res.get_data(as_text=True)
+
+            # Full details preserved inside disclosure
+            self.assertIn("Scheme details and requirements", mock_html)
+            self.assertIn("Rs. 10000 annual grant", mock_html)
+            self.assertIn("Income certificate", mock_html)
+            self.assertIn("Apply online at state portal", mock_html)
+            self.assertIn("Catalog review date: <strong>2026-07-10</strong>", mock_html)
+
+            # Neutral source-link labels based on metadata
+            self.assertIn("Official information &#8599;", mock_html)
+            self.assertIn("Scheme information source &#8599;", mock_html)
+            self.assertIn("External site - check before entering personal details", mock_html)
+            self.assertNotIn("View on MyScheme (official portal)", mock_html)
+
+            # Unresolved conditions shown clearly
+            self.assertIn("Needs checking", mock_html)
+            self.assertIn(
+                "Some conditions need more information; others need confirmation from the department.", mock_html
+            )
+
+            # Unsafe links dropped; unavailable fallback rendered
+            self.assertNotIn("javascript:alert", mock_html)
+            self.assertIn("Official link unavailable in this record.", mock_html)
+
+        # 3. Empty result tiers: honest limitation copy and Check your details action
+        with patch("app.routes.load_schemes", return_value=[]):
+            empty_res = client.post(
+                "/",
+                data={
+                    "form_type": "structured",
+                    "age": "22",
+                    "income": "200000",
+                    "category": "GENERAL",
+                    "gender": "FEMALE",
+                    "state": "Karnataka",
+                },
+            )
+            self.assertEqual(empty_res.status_code, 200)
+            empty_html = empty_res.get_data(as_text=True)
+            self.assertNotIn('id="likely-eligible-section"', empty_html)
+            self.assertNotIn('id="possible-section"', empty_html)
+            self.assertIn("No matching schemes found in this check", empty_html)
+            self.assertIn("Check your details", empty_html)
+            self.assertNotIn("Based on statutory criteria", empty_html)
+            self.assertNotIn("Try adjusting income", empty_html)
 
 
 if __name__ == "__main__":
