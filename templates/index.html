@@ -7,7 +7,7 @@
     {% endfor %}
     <input type="hidden" name="page_likely" value="{{ likely_page }}">
     <input type="hidden" name="page_possible" value="{{ possible_page }}">
-    <button type="submit" class="btn btn-outline-primary btn-sm">{{ label }}</button>
+    <button type="submit" class="pager-btn">{{ label }}</button>
 </form>
 {% endmacro %}
 <!DOCTYPE html>
@@ -47,6 +47,11 @@
     <div class="checker-grid">
         <div>
 
+            {% if has_searched and not gate_message %}
+            <details class="search-form-collapse" id="search-form-disclosure">
+                <summary class="search-form-collapse-summary" id="search-form-summary">Edit details or start a new check</summary>
+                <div class="search-form-collapse-body">
+            {% endif %}
             <!-- Discovery Stage: Hero, Applicant Form, and 3-Step Process Sheet -->
             <div class="discovery-stage">
                 <!-- Editorial Hero Header -->
@@ -323,48 +328,6 @@
                     <strong>⚠️ Incomplete Profile:</strong> {{ gate_message }}
                 </div>
                 {% endif %}
-
-                <!-- Extracted Profile Confirmation Pills -->
-                {% if parsed_profile and has_searched and not gate_message %}
-                <div class="pt-3 mt-3 border-top">
-                    <span class="text-muted small fw-bold text-uppercase d-block mb-2">Evaluated Citizen Profile:</span>
-                    <div class="profile-pill-container">
-                        <span class="profile-pill">Age: <strong>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">Income: <strong>{{ '₹{:,}'.format(parsed_profile.income) if parsed_profile.income is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">Category: <strong>{{ parsed_profile.category if parsed_profile.category is not none else 'Not specified' }}</strong></span>
-                        {% if parsed_profile.community %}
-                        <span class="profile-pill">Community (TN): <strong>{{ parsed_profile.community }}</strong></span>
-                        {% endif %}
-                        <span class="profile-pill">Gender: <strong>{{ parsed_profile.gender if parsed_profile.gender is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">State: <strong>{{ parsed_profile.state if parsed_profile.state is not none else 'Not specified' }}</strong></span>
-                        <span class="profile-pill">Student: <strong>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.student] }}</strong></span>
-                        {% if parsed_profile.education_level %}
-                        <span class="profile-pill">Education: <strong>{{ parsed_profile.education_level }}</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.disability %}
-                        <span class="profile-pill">Disability: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.bpl %}
-                        <span class="profile-pill">BPL: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.minority %}
-                        <span class="profile-pill">Minority: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.widow %}
-                        <span class="profile-pill">Widow: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.senior_citizen %}
-                        <span class="profile-pill">Senior Citizen: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.farmer %}
-                        <span class="profile-pill">Farmer: <strong>Yes</strong></span>
-                        {% endif %}
-                        {% if parsed_profile.rural %}
-                        <span class="profile-pill">Residence: <strong>Rural</strong></span>
-                        {% endif %}
-                    </div>
-                </div>
-                {% endif %}
                 </section>
                 </div>
 
@@ -397,6 +360,10 @@
                     </ol>
                 </aside>
             </div>
+            {% if has_searched and not gate_message %}
+                </div>
+            </details>
+            {% endif %}
 
             <!-- Results Section -->
             {% if has_searched and not gate_message %}
@@ -424,15 +391,107 @@
                 </header>
 
                 <div class="results-layout">
-                    <!-- Future Profile-Rail Area (full profile summary rebuild deferred) -->
-                    <aside class="results-rail" aria-label="Results guide">
-                        <div class="results-rail-guide">
-                            <h3 class="results-rail-title">Read the result, not a prediction.</h3>
+                    <!-- Applicant Profile Summary Rail -->
+                    <aside class="results-rail" aria-label="Submitted details and results guide">
+                        <div class="results-rail-card">
+                            {% if parsed_profile %}
+                            <h3 class="results-rail-title">Your details</h3>
+                            <p class="results-rail-subtitle">Review or change your details.</p>
+
+                            <details class="profile-summary-disclosure">
+                                <summary class="profile-summary-trigger">Show profile</summary>
+                                <div class="profile-summary-body">
+                                    <dl class="profile-dl">
+                                        <div class="profile-dl-row">
+                                            <dt>State / UT</dt>
+                                            <dd>{{ parsed_profile.state if parsed_profile.state else 'Not specified' }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Age</dt>
+                                            <dd>{{ parsed_profile.age if parsed_profile.age is not none else 'Not specified' }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Annual household income</dt>
+                                            <dd>
+                                                {% if parsed_profile.income is not none %}
+                                                    {% set inc_str = (parsed_profile.income|int)|string %}
+                                                    {% if inc_str|length <= 3 %}
+                                                        &#8377;{{ inc_str }}
+                                                    {% else %}
+                                                        {% set last3 = inc_str[-3:] %}
+                                                        {% set rest_grouped = inc_str[:-3]|reverse|batch(2)|map('join')|join(',')|reverse %}
+                                                        &#8377;{{ rest_grouped }},{{ last3 }}
+                                                    {% endif %}
+                                                {% else %}
+                                                    Not specified
+                                                {% endif %}
+                                            </dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Category</dt>
+                                            <dd>{{ parsed_profile.category if parsed_profile.category else 'Not specified' }}</dd>
+                                        </div>
+                                        {% if parsed_profile.community %}
+                                        <div class="profile-dl-row">
+                                            <dt>Community (Tamil Nadu)</dt>
+                                            <dd>{{ parsed_profile.community }}</dd>
+                                        </div>
+                                        {% endif %}
+                                        <div class="profile-dl-row">
+                                            <dt>Gender</dt>
+                                            <dd>{{ parsed_profile.gender if parsed_profile.gender else 'Not specified' }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Enrolled student</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.student] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Education level</dt>
+                                            <dd>{{ parsed_profile.education_level if parsed_profile.education_level else 'Not specified' }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Disability (40%+)</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.disability] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Below Poverty Line (BPL)</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.bpl] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Minority community</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.minority] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Widow or destitute</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.widow] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Senior citizen (60+)</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.senior_citizen] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Farmer / agri worker</dt>
+                                            <dd>{{ {true: 'Yes', false: 'No', none: 'Not specified'}[parsed_profile.farmer] }}</dd>
+                                        </div>
+                                        <div class="profile-dl-row">
+                                            <dt>Area of residence</dt>
+                                            <dd>{{ {true: 'Rural', false: 'Urban', none: 'Not specified'}[parsed_profile.rural] }}</dd>
+                                        </div>
+                                    </dl>
+                                </div>
+                            </details>
+
+                            <a href="#search-form-summary" class="btn-edit-details" id="edit-details-link">Edit details</a>
+                            <noscript class="edit-details-hint">Expand &ldquo;Edit details or start a new check&rdquo; above to edit your populated form.</noscript>
+                            <div class="results-rail-divider" aria-hidden="true"></div>
+                            {% endif %}
+
+                            <h4 class="results-guide-title">Read the result, not a prediction.</h4>
                             <p class="results-rail-copy">
-                                <strong>Likely eligible:</strong> checked conditions appear to match your entered details.
+                                <strong>Likely eligible:</strong> checked conditions appear to match.
                             </p>
                             <p class="results-rail-copy">
-                                <strong>Possible:</strong> more information or confirmation from the department is needed.
+                                <strong>Possible:</strong> more information or confirmation is needed.
                             </p>
                             <p class="results-rail-copy mb-0">
                                 Neither is an approval.
@@ -460,20 +519,20 @@
 
                             <!-- Likely Eligible Pagination -->
                             {% if likely_pagination.total_pages > 1 %}
-                            <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Likely eligible pagination">
-                                <div>
+                            <nav class="results-pager" aria-label="Likely eligible pages">
+                                <div class="pager-control">
                                     {% if likely_pagination.has_prev %}
-                                    {{ pagination_button(likely_pagination.prev_page, possible_pagination.page, '← Previous') }}
+                                    {{ pagination_button(likely_pagination.prev_page, possible_pagination.page, 'Previous') }}
                                     {% else %}
-                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                                    <button type="button" class="pager-btn pager-btn-disabled" disabled aria-disabled="true">Previous</button>
                                     {% endif %}
                                 </div>
-                                <span class="small text-muted">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }}</span>
-                                <div>
+                                <span class="pager-status">Page {{ likely_pagination.page }} of {{ likely_pagination.total_pages }} &middot; items {{ likely_pagination.start_item }}&ndash;{{ likely_pagination.end_item }} of {{ likely_pagination.total_items }}</span>
+                                <div class="pager-control">
                                     {% if likely_pagination.has_next %}
-                                    {{ pagination_button(likely_pagination.next_page, possible_pagination.page, 'Next →') }}
+                                    {{ pagination_button(likely_pagination.next_page, possible_pagination.page, 'Next') }}
                                     {% else %}
-                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                                    <button type="button" class="pager-btn pager-btn-disabled" disabled aria-disabled="true">Next</button>
                                     {% endif %}
                                 </div>
                             </nav>
@@ -506,20 +565,20 @@
 
                             <!-- Possible Schemes Pagination -->
                             {% if possible_pagination.total_pages > 1 %}
-                            <nav class="d-flex justify-content-between align-items-center pt-2" aria-label="Possible schemes pagination">
-                                <div>
+                            <nav class="results-pager" aria-label="Possible pages">
+                                <div class="pager-control">
                                     {% if possible_pagination.has_prev %}
-                                    {{ pagination_button(likely_pagination.page, possible_pagination.prev_page, '← Previous') }}
+                                    {{ pagination_button(likely_pagination.page, possible_pagination.prev_page, 'Previous') }}
                                     {% else %}
-                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&larr; Previous</span>
+                                    <button type="button" class="pager-btn pager-btn-disabled" disabled aria-disabled="true">Previous</button>
                                     {% endif %}
                                 </div>
-                                <span class="small text-muted">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }}</span>
-                                <div>
+                                <span class="pager-status">Page {{ possible_pagination.page }} of {{ possible_pagination.total_pages }} &middot; items {{ possible_pagination.start_item }}&ndash;{{ possible_pagination.end_item }} of {{ possible_pagination.total_items }}</span>
+                                <div class="pager-control">
                                     {% if possible_pagination.has_next %}
-                                    {{ pagination_button(likely_pagination.page, possible_pagination.next_page, 'Next →') }}
+                                    {{ pagination_button(likely_pagination.page, possible_pagination.next_page, 'Next') }}
                                     {% else %}
-                                    <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next &rarr;</span>
+                                    <button type="button" class="pager-btn pager-btn-disabled" disabled aria-disabled="true">Next</button>
                                     {% endif %}
                                 </div>
                             </nav>

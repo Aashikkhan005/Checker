@@ -137,8 +137,10 @@ class TestRoutesAndHardening(unittest.TestCase):
                     answers = {"student": "" if display == "Not specified" else display} if extra else {}
                     web = self.client.post("/", data={**profile, **answers})
                     self.assertEqual(web.status_code, 200)
+                    import re
+
                     html = web.get_data(as_text=True)
-                    self.assertIn(f"Student: <strong>{display}</strong>", html)
+                    self.assertRegex(html, rf"<dt>Enrolled student</dt>\s*<dd>{re.escape(display)}</dd>")
                     if tier == "Not eligible":
                         self.assertIn("1 schemes were excluded", html)
                     else:
@@ -401,8 +403,9 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         # Should evaluate with category OBC
-        self.assertIn(b"Category: <strong>OBC</strong>", response.data)
-        self.assertIn(b"Community (TN): <strong>MBC/DNC</strong>", response.data)
+        html_tn = response.get_data(as_text=True)
+        self.assertRegex(html_tn, r"<dt>Category</dt>\s*<dd>OBC</dd>")
+        self.assertRegex(html_tn, r"<dt>Community \(Tamil Nadu\)</dt>\s*<dd>MBC/DNC</dd>")
 
     def test_each_section_contains_only_own_schemes_and_heading_count_equals_card_count(self):
         """Ensure each outcome group has its own section containing only its own schemes.
@@ -1114,8 +1117,8 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         self.assertEqual(tn_res.status_code, 200)
         tn_html = tn_res.get_data(as_text=True)
-        self.assertIn("Community (TN): <strong>BC</strong>", tn_html)
-        self.assertIn("Category: <strong>OBC</strong>", tn_html)
+        self.assertRegex(tn_html, r"<dt>Community \(Tamil Nadu\)</dt>\s*<dd>BC</dd>")
+        self.assertRegex(tn_html, r"<dt>Category</dt>\s*<dd>OBC</dd>")
 
     def test_phase_5_4c1_results_layout_macro_order_and_safety(self):
         """Phase 5.4C1: verify results layout, shared card macro, exact backend sequence/pagination order, source labels, safe links, and empty tiers."""
@@ -1280,6 +1283,148 @@ class TestRoutesAndHardening(unittest.TestCase):
             self.assertIn("Check your details", empty_html)
             self.assertNotIn("Based on statutory criteria", empty_html)
             self.assertNotIn("Try adjusting income", empty_html)
+
+    def test_phase_5_4c2_profile_summary_and_dual_pagination(self):
+        """Phase 5.4C2: verify profile summary rail, Yes/No/Not specified/Urban distinctions, edit-details collapse, and dual POST pagers."""
+        import re
+
+        # 1. Initial GET is form-first (no search-form-disclosure wrapper)
+        get_res = self.client.get("/")
+        self.assertEqual(get_res.status_code, 200)
+        get_html = get_res.get_data(as_text=True)
+        self.assertNotIn('id="search-form-disclosure"', get_html)
+
+        # Extract CSRF token for full CSRF-protected round trips
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', get_html)
+        self.assertIsNotNone(csrf_match)
+        csrf_token = csrf_match.group(1)
+
+        # 2. Successful search becomes result-first with collapsed form & profile summary rail
+        res = self.client.post(
+            "/",
+            data={
+                "csrf_token": csrf_token,
+                "form_type": "structured",
+                "state": "Maharashtra",
+                "age": "22",
+                "income": "200000",
+                "category": "SC",
+                "gender": "FEMALE",
+                "student": "yes",
+                "disability": "no",
+                "rural": "no",
+                # Leave bpl, minority, widow, senior_citizen, farmer unanswered -> Not specified
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+
+        # Form collapsed by default after success, preserving entered values
+        self.assertIn('<details class="search-form-collapse" id="search-form-disclosure">', html)
+        self.assertIn('id="search-form-summary"', html)
+        self.assertIn('value="200000"', html)
+        self.assertIn('value="22"', html)
+        self.assertIn(
+            '<a href="#search-form-summary" class="btn-edit-details" id="edit-details-link">Edit details</a>', html
+        )
+        self.assertIn('<noscript class="edit-details-hint">', html)
+
+        # No duplicate profile-pill-container
+        self.assertNotIn("profile-pill-container", html)
+
+        # Collapsed profile summary trigger hides sensitive values
+        self.assertIn('<summary class="profile-summary-trigger">Show profile</summary>', html)
+
+        # Definition list shows actual submitted values, Indian rupee grouping, Yes/No/Not specified, and Urban
+        self.assertIn('<dl class="profile-dl">', html)
+        self.assertIn("&#8377;2,00,000", html)
+        self.assertIn("<dt>Enrolled student</dt>\n                                            <dd>Yes</dd>", html)
+        self.assertIn("<dt>Disability (40%+)</dt>\n                                            <dd>No</dd>", html)
+        self.assertIn(
+            "<dt>Below Poverty Line (BPL)</dt>\n                                            <dd>Not specified</dd>",
+            html,
+        )
+        self.assertIn("<dt>Area of residence</dt>\n                                            <dd>Urban</dd>", html)
+
+        # 3. Controlled multi-page fixture (25 Likely + 25 Possible) to test both pagination directions independently
+        from app.models import Scheme
+
+        paginated_catalog = [
+            Scheme(id=f"likely-{i:02d}", name=f"Likely Grant {i:02d}", min_age=18, max_income=300000) for i in range(25)
+        ] + [
+            Scheme(id=f"possible-{i:02d}", name=f"Possible Grant {i:02d}", min_age=18, bpl_required=True)
+            for i in range(25)
+        ]
+        base_profile_data = {
+            "csrf_token": csrf_token,
+            "form_type": "structured",
+            "state": "Maharashtra",
+            "age": "22",
+            "income": "200000",
+            "category": "SC",
+            "gender": "FEMALE",
+            "student": "yes",
+            "disability": "no",
+            "rural": "no",
+        }
+        with patch("app.routes.load_schemes", return_value=paginated_catalog):
+            # Initial page 1/1
+            p1_res = self.client.post("/", data=base_profile_data)
+            self.assertEqual(p1_res.status_code, 200)
+            p1_html = p1_res.get_data(as_text=True)
+            self.assertIn('aria-label="Likely eligible pages"', p1_html)
+            self.assertIn('aria-label="Possible pages"', p1_html)
+            self.assertIn(
+                'class="pager-btn pager-btn-disabled" disabled aria-disabled="true">Previous</button>', p1_html
+            )
+            self.assertNotIn('action="/?', p1_html)
+            self.assertIn("Page 1 of 2 &middot; items 1&ndash;20 of 25", p1_html)
+
+            # Verify hidden profile fields + CSRF in pager forms
+            for field_name, expected_val in (
+                ("state", "Maharashtra"),
+                ("age", "22"),
+                ("income", "200000"),
+                ("category", "SC"),
+                ("gender", "FEMALE"),
+                ("student", "yes"),
+                ("disability", "no"),
+                ("rural", "no"),
+            ):
+                self.assertIn(f'<input type="hidden" name="{field_name}" value="{expected_val}">', p1_html)
+            self.assertIn('<input type="hidden" name="csrf_token"', p1_html)
+
+            # Direction A: Possible page 1 -> page 2 preserves Likely page 1
+            dir_a_res = self.client.post("/", data={**base_profile_data, "page_likely": "1", "page_possible": "2"})
+            self.assertEqual(dir_a_res.status_code, 200)
+            dir_a_html = dir_a_res.get_data(as_text=True)
+            likely_a = dir_a_html.split('id="likely-eligible-section"')[1].split('id="possible-section"')[0]
+            possible_a = dir_a_html.split('id="possible-section"')[1]
+            self.assertIn("Page 1 of 2 &middot; items 1&ndash;20 of 25", likely_a)
+            self.assertIn("Page 2 of 2 &middot; items 21&ndash;25 of 25", possible_a)
+            # Likely still has page 1 items, Possible has page 2 items
+            self.assertIn("Likely Grant 00", likely_a)
+            self.assertNotIn("Likely Grant 24", likely_a)
+            self.assertIn("Possible Grant 24", possible_a)
+            self.assertNotIn("Possible Grant 00", possible_a)
+            # Likely Next button preserves page_possible=2
+            self.assertIn('<input type="hidden" name="page_possible" value="2">', likely_a)
+
+            # Direction B: Likely page 1 -> page 2 preserves Possible page 2
+            dir_b_res = self.client.post("/", data={**base_profile_data, "page_likely": "2", "page_possible": "2"})
+            self.assertEqual(dir_b_res.status_code, 200)
+            dir_b_html = dir_b_res.get_data(as_text=True)
+            likely_b = dir_b_html.split('id="likely-eligible-section"')[1].split('id="possible-section"')[0]
+            possible_b = dir_b_html.split('id="possible-section"')[1]
+            self.assertIn("Page 2 of 2 &middot; items 21&ndash;25 of 25", likely_b)
+            self.assertIn("Page 2 of 2 &middot; items 21&ndash;25 of 25", possible_b)
+            self.assertIn("Likely Grant 24", likely_b)
+            self.assertNotIn("Likely Grant 00", likely_b)
+            self.assertIn("Possible Grant 24", possible_b)
+            self.assertNotIn("Possible Grant 00", possible_b)
+            # Both Previous buttons preserve the other tier's page=2
+            self.assertIn('<input type="hidden" name="page_possible" value="2">', likely_b)
+            self.assertIn('<input type="hidden" name="page_likely" value="2">', possible_b)
 
 
 if __name__ == "__main__":

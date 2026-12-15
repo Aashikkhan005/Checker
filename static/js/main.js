@@ -25,14 +25,32 @@ function initTooltips() {
 }
 
 /**
- * Handle Modify Query smooth scroll button without inline onclick handlers
+ * Handle Modify Query / Edit details buttons to open the collapsed form disclosure and focus its first field
  */
 function initModifyQueryButton() {
+    function openFormAndFocus(event) {
+        const disclosure = document.getElementById("search-form-disclosure");
+        if (disclosure) {
+            if (event) event.preventDefault();
+            disclosure.open = true;
+            disclosure.scrollIntoView({ behavior: "smooth", block: "start" });
+            const firstField = document.getElementById("struct-state");
+            if (firstField) {
+                firstField.focus({ preventScroll: true });
+            }
+            return;
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
     const modifyBtn = document.getElementById("modify-query-btn");
     if (modifyBtn) {
-        modifyBtn.addEventListener("click", function () {
-            window.scrollTo({ top: 0, behavior: "smooth" });
-        });
+        modifyBtn.addEventListener("click", openFormAndFocus);
+    }
+
+    const editLink = document.getElementById("edit-details-link");
+    if (editLink) {
+        editLink.addEventListener("click", openFormAndFocus);
     }
 }
 
