@@ -163,7 +163,7 @@ class TestRoutesAndHardening(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Incomplete Profile", response.data)
+        self.assertIn(b"check those details", response.data)
         self.assertIn(b"Search blocked", response.data)
 
     def test_web_form_structured_excessive_length_rejected(self):
@@ -1425,6 +1425,119 @@ class TestRoutesAndHardening(unittest.TestCase):
             # Both Previous buttons preserve the other tier's page=2
             self.assertIn('<input type="hidden" name="page_possible" value="2">', likely_b)
             self.assertIn('<input type="hidden" name="page_likely" value="2">', possible_b)
+
+    def test_phase_5_4d_validation_summary_field_association_and_error_page(self):
+        """Phase 5.4D: verify accessible validation summary, field association, empty/error states, and JS cleanup."""
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        # 1. Incomplete structured submission shows validation summary before form with field links & aria-invalid
+        err_res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "state": "Maharashtra",
+                "age": "",
+                "income": "",
+                "category": "",
+                "gender": "",
+            },
+        )
+        self.assertEqual(err_res.status_code, 200)
+        err_html = err_res.get_data(as_text=True)
+
+        self.assertIn('id="validation-summary"', err_html)
+        self.assertIn('role="alert"', err_html)
+        self.assertLess(err_html.index('id="validation-summary"'), err_html.index('id="checker-form"'))
+        self.assertNotIn('id="search-form-disclosure"', err_html)
+        self.assertIn('<option value="Maharashtra" selected>Maharashtra</option>', err_html)
+        self.assertIn('<a href="#struct-age">Enter your age in completed years.</a>', err_html)
+        self.assertIn('aria-invalid="true" aria-describedby="error-struct-age"', err_html)
+        self.assertIn('<p class="field-error" id="error-struct-age">', err_html)
+        self.assertIn('aria-invalid="true" aria-describedby="help-struct-income error-struct-income"', err_html)
+        self.assertIn('<p class="field-error" id="error-struct-income">', err_html)
+        self.assertNotIn(" style=", err_html)
+
+        # 2. 404 error page uses Forest Editorial error-card and clean recovery link
+        res_404 = client.get("/nonexistent-page-5-4d")
+        self.assertEqual(res_404.status_code, 404)
+        html_404 = res_404.get_data(as_text=True)
+        self.assertIn('class="error-card"', html_404)
+        self.assertIn("Error 404", html_404)
+        self.assertIn("Back to Checker", html_404)
+        self.assertNotIn(" style=", html_404)
+
+        # 3. Empty state uses approved copy, Check your details anchor, and no-falsification guidance
+        with patch("app.routes.load_schemes", return_value=[]):
+            empty_res = client.post(
+                "/",
+                data={
+                    "form_type": "structured",
+                    "state": "Karnataka",
+                    "age": "22",
+                    "income": "200000",
+                    "category": "GENERAL",
+                    "gender": "FEMALE",
+                },
+            )
+            self.assertEqual(empty_res.status_code, 200)
+            empty_html = empty_res.get_data(as_text=True)
+            self.assertIn("We couldn&rsquo;t identify matches from the information available.", empty_html)
+            self.assertIn("Do not change true income or status simply to find a match.", empty_html)
+            self.assertIn('<a href="#search-form-summary" id="modify-query-btn"', empty_html)
+
+        # 4. Education/age sanity error retains general validation summary, preserves values & keeps optional disclosure open
+        edu_err_res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "state": "Karnataka",
+                "age": "16",
+                "income": "200000",
+                "category": "GENERAL",
+                "gender": "FEMALE",
+                "student": "yes",
+                "education_level": "Postgraduate",
+            },
+        )
+        self.assertEqual(edu_err_res.status_code, 200)
+        edu_err_html = edu_err_res.get_data(as_text=True)
+        self.assertIn('id="validation-summary"', edu_err_html)
+        self.assertIn('<details class="optional-disclosure" open>', edu_err_html)
+        self.assertIn('<option value="Postgraduate" selected>Postgraduate</option>', edu_err_html)
+        # No fragile substring-based field flagging when missing_fields is empty
+        self.assertNotIn('id="error-struct-education"', edu_err_html)
+        self.assertNotIn('id="error-struct-age"', edu_err_html)
+
+        # 5. Pagination focus metadata & JS cleanup
+        p_res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "state": "Maharashtra",
+                "age": "20",
+                "income": "250000",
+                "category": "SC",
+                "gender": "FEMALE",
+                "page_likely": "1",
+                "page_possible": "2",
+            },
+        )
+        self.assertEqual(p_res.status_code, 200)
+        p_html = p_res.get_data(as_text=True)
+        self.assertIn('data-likely-page="1"', p_html)
+        self.assertIn('data-possible-page="2"', p_html)
+        self.assertIn('id="likely-eligible-schemes-heading" class="results-tier-title" tabindex="-1"', p_html)
+        self.assertIn('id="possible-schemes-heading" class="results-tier-title" tabindex="-1"', p_html)
+
+        with open("static/js/main.js", encoding="utf-8") as f:
+            js_src = f.read()
+        self.assertNotIn("initFormTabs", js_src)
+        self.assertNotIn("initScoreChart", js_src)
+        self.assertIn("prefers-reduced-motion: reduce", js_src)
+        self.assertIn("pageshow", js_src)
+        self.assertIn("data-likely-page", js_src)
+        self.assertIn("data-possible-page", js_src)
 
 
 if __name__ == "__main__":

@@ -82,6 +82,37 @@
 
                 <!-- Search Section -->
                 <section class="search-container mb-4" aria-label="Citizen Search Input">
+                    {% set missing_lower = (missing_fields or []) | map('lower') | list %}
+                    {% set err_state = gate_message and ('state' in missing_lower) %}
+                    {% set err_age = gate_message and ('age' in missing_lower) %}
+                    {% set err_income = gate_message and ('annual income' in missing_lower) %}
+                    {% set err_category = gate_message and ('category' in missing_lower) %}
+                    {% set err_community = gate_message and ('community (tamil nadu)' in missing_lower) %}
+                    {% set err_gender = gate_message and ('gender' in missing_lower) %}
+
+                    {% if gate_message %}
+                    <div class="validation-summary" id="validation-summary" role="alert" tabindex="-1">
+                        <div class="validation-summary-head">
+                            <svg class="validation-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.75"/>
+                                <path d="M10 6V10.75" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                <circle cx="10" cy="13.75" r="1" fill="currentColor"/>
+                            </svg>
+                            <h2 class="validation-summary-title">Let&rsquo;s check those details.</h2>
+                        </div>
+                        <p class="validation-summary-message">{{ gate_message }}</p>
+                        {% if missing_fields %}
+                        <ul class="validation-summary-list">
+                            {% if err_state %}<li><a href="#struct-state">Select your State or Union Territory.</a></li>{% endif %}
+                            {% if err_age %}<li><a href="#struct-age">Enter your age in completed years.</a></li>{% endif %}
+                            {% if err_income %}<li><a href="#struct-income">Enter your annual household income in rupees.</a></li>{% endif %}
+                            {% if err_category %}<li><a href="#struct-category">Select your reservation category.</a></li>{% endif %}
+                            {% if err_community %}<li><a href="#struct-community">Select your Tamil Nadu community.</a></li>{% endif %}
+                            {% if err_gender %}<li><a href="#struct-gender">Select your gender.</a></li>{% endif %}
+                        </ul>
+                        {% endif %}
+                    </div>
+                    {% endif %}
 
                     <!-- Optional Free-Text Pre-Fill Helper -->
                     <details class="prefill-disclosure" {{ 'open' if active_tab == 'nlp' else '' }}>
@@ -131,12 +162,18 @@
                                     <label for="struct-state" class="form-label">
                                         State / UT of domicile <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <select id="struct-state" name="state" class="form-select" required>
+                                    <select id="struct-state" name="state"
+                                        class="form-select {% if err_state %}is-invalid-field{% endif %}"
+                                        {% if err_state %}aria-invalid="true" aria-describedby="error-struct-state"{% endif %}
+                                        required>
                                         <option value="" disabled {{ 'selected' if not form_data.state else '' }}>Select State / UT</option>
                                         {% for st in all_states %}
                                         <option value="{{ st }}" {{ 'selected' if form_data.state and form_data.state|lower == st|lower else '' }}>{{ st }}</option>
                                         {% endfor %}
                                     </select>
+                                    {% if err_state %}
+                                    <p class="field-error" id="error-struct-state">Select your State or Union Territory of domicile.</p>
+                                    {% endif %}
                                 </div>
 
                                 <!-- 2. Age (Required) -->
@@ -144,8 +181,13 @@
                                     <label for="struct-age" class="form-label">
                                         Age (years) <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <input type="number" id="struct-age" name="age" class="form-control"
+                                    <input type="number" id="struct-age" name="age"
+                                        class="form-control {% if err_age %}is-invalid-field{% endif %}"
+                                        {% if err_age %}aria-invalid="true" aria-describedby="error-struct-age"{% endif %}
                                         min="1" max="120" placeholder="e.g. 22" value="{{ form_data.age }}" required>
+                                    {% if err_age %}
+                                    <p class="field-error" id="error-struct-age">Enter a valid age in completed years.</p>
+                                    {% endif %}
                                 </div>
 
                                 <!-- 3. Annual Household Income (Required, full-width) -->
@@ -153,9 +195,14 @@
                                     <label for="struct-income" class="form-label">
                                         Annual household income (&#8377;) <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <input type="text" id="struct-income" name="income" class="form-control" maxlength="20"
-                                        placeholder="e.g. 200000" value="{{ form_data.income }}" required>
-                                    <div class="form-text">For a year, not a month. For example 2,00,000.</div>
+                                    <input type="text" id="struct-income" name="income"
+                                        class="form-control {% if err_income %}is-invalid-field{% endif %}"
+                                        {% if err_income %}aria-invalid="true" aria-describedby="help-struct-income error-struct-income"{% else %}aria-describedby="help-struct-income"{% endif %}
+                                        maxlength="20" placeholder="e.g. 200000" value="{{ form_data.income }}" required>
+                                    <div class="form-text" id="help-struct-income">For a year, not a month. For example 2,00,000.</div>
+                                    {% if err_income %}
+                                    <p class="field-error" id="error-struct-income">Enter an annual household income in rupees.</p>
+                                    {% endif %}
                                 </div>
 
                                 <!-- 4a. Category (Required for non-Tamil Nadu states) -->
@@ -163,7 +210,10 @@
                                     <label for="struct-category" class="form-label">
                                         Category <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <select id="struct-category" name="category" class="form-select" {% if not form_data.state or form_data.state|lower != 'tamil nadu' %}required{% endif %}>
+                                    <select id="struct-category" name="category"
+                                        class="form-select {% if err_category %}is-invalid-field{% endif %}"
+                                        {% if err_category %}aria-invalid="true" aria-describedby="error-struct-category"{% endif %}
+                                        {% if not form_data.state or form_data.state|lower != 'tamil nadu' %}required{% endif %}>
                                         <option value="" disabled {{ 'selected' if not form_data.category else '' }}>Select Category</option>
                                         <option value="GENERAL" {{ 'selected' if form_data.category|upper == 'GENERAL' else '' }}>General</option>
                                         <option value="OBC" {{ 'selected' if form_data.category|upper == 'OBC' else '' }}>OBC (Other Backward Class)</option>
@@ -171,6 +221,9 @@
                                         <option value="ST" {{ 'selected' if form_data.category|upper == 'ST' else '' }}>ST (Scheduled Tribe)</option>
                                         <option value="EWS" {{ 'selected' if form_data.category|upper == 'EWS' else '' }}>EWS (Economically Weaker Section)</option>
                                     </select>
+                                    {% if err_category %}
+                                    <p class="field-error" id="error-struct-category">Select your reservation category.</p>
+                                    {% endif %}
                                 </div>
 
                                 <!-- 4b. Community (Tamil Nadu) (Required when state is Tamil Nadu; visible by default for no-JS, hidden by JS for other states) -->
@@ -178,13 +231,19 @@
                                     <label for="struct-community" class="form-label">
                                         Community (Tamil Nadu) <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <select id="struct-community" name="community" class="form-select" {% if form_data.state and form_data.state|lower == 'tamil nadu' %}required{% endif %}>
+                                    <select id="struct-community" name="community"
+                                        class="form-select {% if err_community %}is-invalid-field{% endif %}"
+                                        {% if err_community %}aria-invalid="true" aria-describedby="help-struct-community error-struct-community"{% else %}aria-describedby="help-struct-community"{% endif %}
+                                        {% if form_data.state and form_data.state|lower == 'tamil nadu' %}required{% endif %}>
                                         <option value="" {{ 'selected' if not form_data.community else '' }}>Select Community (Tamil Nadu only)</option>
                                         {% for comm in tn_communities %}
                                         <option value="{{ comm }}" {{ 'selected' if form_data.community == comm else '' }}>{{ comm }}</option>
                                         {% endfor %}
                                     </select>
-                                    <div class="form-text">Your community as on your community certificate.</div>
+                                    <div class="form-text" id="help-struct-community">Your community as on your community certificate.</div>
+                                    {% if err_community %}
+                                    <p class="field-error" id="error-struct-community">Select your Tamil Nadu community.</p>
+                                    {% endif %}
                                 </div>
 
                                 <!-- 5. Gender (Required) -->
@@ -192,12 +251,18 @@
                                     <label for="struct-gender" class="form-label">
                                         Gender <span class="required-mark" aria-hidden="true">*</span>
                                     </label>
-                                    <select id="struct-gender" name="gender" class="form-select" required>
+                                    <select id="struct-gender" name="gender"
+                                        class="form-select {% if err_gender %}is-invalid-field{% endif %}"
+                                        {% if err_gender %}aria-invalid="true" aria-describedby="error-struct-gender"{% endif %}
+                                        required>
                                         <option value="" disabled {{ 'selected' if not form_data.gender else '' }}>Select Gender</option>
                                         <option value="FEMALE" {{ 'selected' if form_data.gender|upper == 'FEMALE' else '' }}>Female</option>
                                         <option value="MALE" {{ 'selected' if form_data.gender|upper == 'MALE' else '' }}>Male</option>
                                         <option value="OTHER" {{ 'selected' if form_data.gender|upper == 'OTHER' else '' }}>Other</option>
                                     </select>
+                                    {% if err_gender %}
+                                    <p class="field-error" id="error-struct-gender">Select your gender.</p>
+                                    {% endif %}
                                 </div>
                             </div>
 
@@ -322,12 +387,6 @@
                         </div>
                     </form>
 
-                <!-- Gate Notice / Blocking Message -->
-                {% if gate_message %}
-                <div class="alert alert-danger shadow-sm mt-3 mb-0" role="alert">
-                    <strong>⚠️ Incomplete Profile:</strong> {{ gate_message }}
-                </div>
-                {% endif %}
                 </section>
                 </div>
 
@@ -370,7 +429,9 @@
             <section class="results-section" aria-labelledby="results-heading">
                 <header class="results-header">
                     <p class="results-eyebrow">Your scheme options</p>
-                    <h2 id="results-heading" class="results-heading" tabindex="-1">Clarity for your next step.</h2>
+                    <h2 id="results-heading" class="results-heading" tabindex="-1"
+                        data-likely-page="{{ likely_pagination.page }}"
+                        data-possible-page="{{ possible_pagination.page }}">Clarity for your next step.</h2>
                     <p class="results-subtitle">Understand what matches, what is missing and where to confirm.</p>
                     <div class="results-tier-pills">
                         <span class="status-pill status-pill-likely">
@@ -504,7 +565,7 @@
                         {% if likely_eligible %}
                         <section id="likely-eligible-section" aria-labelledby="likely-eligible-schemes-heading" class="results-tier-section">
                             <div class="results-tier-header">
-                                <h2 id="likely-eligible-schemes-heading" class="results-tier-title">
+                                <h2 id="likely-eligible-schemes-heading" class="results-tier-title" tabindex="-1">
                                     Likely Eligible Schemes ({{ likely_pagination.total_items }})
                                 </h2>
                                 <span class="results-showing">Showing {{ likely_pagination.start_item }}-{{ likely_pagination.end_item }} of {{ likely_pagination.total_items }}</span>
@@ -550,7 +611,7 @@
                             {% endif %}
 
                             <div class="results-tier-header">
-                                <h2 id="possible-schemes-heading" class="results-tier-title">
+                                <h2 id="possible-schemes-heading" class="results-tier-title" tabindex="-1">
                                     Possible Schemes ({{ possible_pagination.total_items }})
                                 </h2>
                                 <span class="results-showing">Showing {{ possible_pagination.start_item }}-{{ possible_pagination.end_item }} of {{ possible_pagination.total_items }}</span>
@@ -588,15 +649,24 @@
 
                         <!-- Case 3: Zero Eligible Schemes -->
                         {% if not eligible %}
-                        <section class="empty-state-card mb-4" aria-label="No Results Found">
-                            <h2 class="h4 fw-bold text-dark mb-2">No matching schemes found in this check</h2>
-                            <p class="text-secondary max-w-lg mx-auto mb-3">
-                                No schemes in the available catalog matched your entered details.
-                                Some schemes have conditions this tool cannot check automatically&mdash;review your details above or confirm directly with the relevant department.
+                        <section class="empty-state-card" aria-label="No matching schemes found">
+                            <svg class="empty-state-svg" width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                                <circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="2"/>
+                                <path d="M23.5 23.5L31 31" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                            <p class="empty-state-eyebrow">No matching schemes found in this check</p>
+                            <h2 class="empty-state-title">We couldn&rsquo;t identify matches from the information available.</h2>
+                            <p class="empty-state-copy">
+                                Check that your details are accurate. Some scheme conditions may need confirmation from an official source.
                             </p>
-                            <button type="button" id="modify-query-btn" class="btn btn-outline-secondary btn-sm">
-                                Check your details
-                            </button>
+                            <div class="empty-state-actions">
+                                <a href="#search-form-summary" id="modify-query-btn" class="btn btn-primary-custom">
+                                    Check your details
+                                </a>
+                            </div>
+                            <p class="empty-state-next">
+                                <strong>A useful next step:</strong> Confirm options with the responsible department. Do not change true income or status simply to find a match.
+                            </p>
                         </section>
                         {% endif %}
 

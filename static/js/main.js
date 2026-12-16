@@ -1,16 +1,19 @@
 /**
- * Government Scheme Finder - Client-Side Controller
- * Handles loading states, accessible tab switching, and Chart.js initialization.
+ * Checker 2.0 - Client-Side Progressive Enhancement Controller
+ * Handles reduced-motion-safe focus/scroll, loading states, TN community toggle, and tooltips.
  */
 
 document.addEventListener("DOMContentLoaded", function () {
-    initFormTabs();
     initSubmitLoadingState();
-    initScoreChart();
     initModifyQueryButton();
+    initPostLoadFocus();
     initTamilNaduCommunityToggle();
     initTooltips();
 });
+
+function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
 
 /**
  * Initialize Bootstrap tooltips for relevance aids and accessible hints
@@ -29,18 +32,19 @@ function initTooltips() {
  */
 function initModifyQueryButton() {
     function openFormAndFocus(event) {
+        const scrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
         const disclosure = document.getElementById("search-form-disclosure");
         if (disclosure) {
             if (event) event.preventDefault();
             disclosure.open = true;
-            disclosure.scrollIntoView({ behavior: "smooth", block: "start" });
+            disclosure.scrollIntoView({ behavior: scrollBehavior, block: "start" });
             const firstField = document.getElementById("struct-state");
             if (firstField) {
                 firstField.focus({ preventScroll: true });
             }
             return;
         }
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: scrollBehavior });
     }
 
     const modifyBtn = document.getElementById("modify-query-btn");
@@ -55,146 +59,86 @@ function initModifyQueryButton() {
 }
 
 /**
- * Handle switching between NLP Free-Text Search and Structured Filter Form
+ * Move focus to validation summary, updated tier heading, or initial results heading
+ * without forcing focus when the active paginated tier cannot be safely distinguished.
  */
-function initFormTabs() {
-    const nlpTabBtn = document.getElementById("tab-nlp-btn");
-    const structuredTabBtn = document.getElementById("tab-structured-btn");
-    const nlpPane = document.getElementById("tab-nlp-pane");
-    const structuredPane = document.getElementById("tab-structured-pane");
+function initPostLoadFocus() {
+    const validationSummary = document.getElementById("validation-summary");
+    if (validationSummary) {
+        validationSummary.focus({ preventScroll: true });
+        return;
+    }
 
-    if (!nlpTabBtn || !structuredTabBtn) return;
+    const resultsHeading = document.getElementById("results-heading");
+    if (!resultsHeading) return;
 
-    nlpTabBtn.addEventListener("click", function () {
-        setActiveTab("nlp");
-    });
+    const likelyPage = parseInt(resultsHeading.getAttribute("data-likely-page") || "1", 10);
+    const possiblePage = parseInt(resultsHeading.getAttribute("data-possible-page") || "1", 10);
+    const scrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
 
-    structuredTabBtn.addEventListener("click", function () {
-        setActiveTab("structured");
-    });
-
-    function setActiveTab(type) {
-        if (type === "nlp") {
-            nlpTabBtn.classList.add("active");
-            nlpTabBtn.setAttribute("aria-selected", "true");
-            structuredTabBtn.classList.remove("active");
-            structuredTabBtn.setAttribute("aria-selected", "false");
-
-            nlpPane.classList.remove("d-none");
-            structuredPane.classList.add("d-none");
-        } else {
-            structuredTabBtn.classList.add("active");
-            structuredTabBtn.setAttribute("aria-selected", "true");
-            nlpTabBtn.classList.remove("active");
-            nlpTabBtn.setAttribute("aria-selected", "false");
-
-            structuredPane.classList.remove("d-none");
-            nlpPane.classList.add("d-none");
+    if (likelyPage > 1 && possiblePage === 1) {
+        const likelyHeading = document.getElementById("likely-eligible-schemes-heading");
+        if (likelyHeading) {
+            likelyHeading.scrollIntoView({ behavior: scrollBehavior, block: "start" });
+            likelyHeading.focus({ preventScroll: true });
         }
+        return;
+    }
+
+    if (possiblePage > 1 && likelyPage === 1) {
+        const possibleHeading = document.getElementById("possible-schemes-heading");
+        if (possibleHeading) {
+            possibleHeading.scrollIntoView({ behavior: scrollBehavior, block: "start" });
+            possibleHeading.focus({ preventScroll: true });
+        }
+        return;
+    }
+
+    if (likelyPage === 1 && possiblePage === 1) {
+        resultsHeading.focus({ preventScroll: true });
     }
 }
 
 /**
- * Show accessible loading state and disable submit buttons to prevent duplicate requests
+ * Show accessible loading state, prevent accidental double submissions, and restore on pageshow
  */
 function initSubmitLoadingState() {
-    const forms = document.querySelectorAll("form.scheme-search-form");
+    const forms = document.querySelectorAll("form.scheme-search-form, .results-pager form");
+    const trackedButtons = [];
 
     forms.forEach(function (form) {
-        form.addEventListener("submit", function () {
-            const submitBtn = form.querySelector('button[type="submit"]');
-            if (submitBtn) {
-                const formTypeInput = form.querySelector('input[name="form_type"]');
-                const isPrefill = formTypeInput && formTypeInput.value === "prefill";
-                const pendingText = isPrefill
-                    ? "Reading your description\u2026"
-                    : "Checking scheme conditions\u2026";
-                submitBtn.disabled = true;
-                submitBtn.innerHTML = `
-                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                    ${pendingText}
-                `;
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) {
+            trackedButtons.push({ btn: submitBtn, originalHtml: submitBtn.innerHTML });
+        }
+
+        form.addEventListener("submit", function (event) {
+            if (!submitBtn) return;
+            if (submitBtn.disabled) {
+                event.preventDefault();
+                return;
             }
+            const formTypeInput = form.querySelector('input[name="form_type"]');
+            let pendingText = "Checking scheme conditions\u2026";
+            if (form.closest(".results-pager")) {
+                pendingText = "Loading this page\u2026";
+            } else if (formTypeInput && formTypeInput.value === "prefill") {
+                pendingText = "Reading your description\u2026";
+            }
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = `
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                ${pendingText}
+            `;
         });
     });
-}
 
-/**
- * Render Chart.js visualization from safe dataset attributes
- */
-function initScoreChart() {
-    const canvas = document.getElementById("scoreChart");
-    if (!canvas || typeof Chart === "undefined") return;
-
-    try {
-        const rawLabels = canvas.getAttribute("data-labels");
-        const rawScores = canvas.getAttribute("data-scores");
-
-        if (!rawLabels || !rawScores) return;
-
-        const labels = JSON.parse(rawLabels);
-        const scores = JSON.parse(rawScores);
-
-        if (!labels.length || !scores.length) return;
-
-        new Chart(canvas, {
-            type: "bar",
-            data: {
-                labels: labels,
-                datasets: [
-                    {
-                        label: "Match Confidence Score (%)",
-                        data: scores,
-                        backgroundColor: "rgba(217, 119, 6, 0.85)",
-                        borderColor: "rgba(180, 83, 9, 1)",
-                        borderWidth: 1,
-                        borderRadius: 6,
-                    },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: true,
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        ticks: {
-                            color: "#475569",
-                            font: { family: "-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" },
-                        },
-                        grid: { color: "#e2e8f0" },
-                    },
-                    x: {
-                        ticks: {
-                            color: "#475569",
-                            maxRotation: 45,
-                            minRotation: 0,
-                            font: { family: "-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" },
-                        },
-                        grid: { display: false },
-                    },
-                },
-                plugins: {
-                    legend: {
-                        labels: {
-                            color: "#0f172a",
-                            font: { weight: "600" },
-                        },
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: function (context) {
-                                return ` Match Confidence: ${context.parsed.y}%`;
-                            },
-                        },
-                    },
-                },
-            },
+    window.addEventListener("pageshow", function () {
+        trackedButtons.forEach(function (entry) {
+            entry.btn.disabled = false;
+            entry.btn.innerHTML = entry.originalHtml;
         });
-    } catch (e) {
-        console.warn("Could not initialize Scheme Chart:", e);
-    }
+    });
 }
 
 /**

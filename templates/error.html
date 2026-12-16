@@ -29,18 +29,25 @@
 </header>
 
 <main class="checker-shell checker-narrow" id="main-content">
-    <div class="search-container">
+    <section class="error-card" aria-labelledby="error-page-heading">
         <p class="hero-eyebrow mb-2">Error {{ error_code }}</p>
-        <h1 class="h3 fw-bold mb-3">{{ error_title }}</h1>
-        <p class="text-secondary mb-4">
+        <h1 id="error-page-heading" class="error-title">{{ error_title }}</h1>
+        <p class="error-message">
             {{ error_message }}
         </p>
-        <div>
+        <div class="error-actions">
             <a href="{{ url_for('main.index') }}" class="btn btn-primary-custom">
-                ← Back to Checker
+                Back to Checker
             </a>
         </div>
-    </div>
+    </section>
+
+    <footer class="checker-footer">
+        <div class="checker-footer-grid">
+            <p class="mb-0">Checker &middot; Independent scheme discovery</p>
+            <p class="mb-0">Confirm current conditions with the official department.</p>
+        </div>
+    </footer>
 </main>
 </body>
 </html>
