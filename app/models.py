@@ -181,6 +181,7 @@ class UserProfile:
     rural_urban: str | None = None
     community: str | None = None
     education_level: str | None = None
+    education_level_inferred: bool = field(default=False, repr=False)
     academic_percentage: float | None = None
     cgpa: float | None = None
     cgpa_scale: float | None = None
@@ -206,8 +207,12 @@ class UserProfile:
         # Normalize education level if provided, or infer from age
         if self.education_level is not None:
             self.education_level = normalize_education_level(self.education_level)
-        if not self.education_level and self.age is not None:
-            self.education_level = infer_education_level_from_age(self.age, self.student)
+            self.education_level_inferred = bool(self.education_level_inferred)
+        elif self.age is not None:
+            inferred = infer_education_level_from_age(self.age, self.student)
+            if inferred is not None:
+                self.education_level = inferred
+                self.education_level_inferred = True
 
         # Guard against non-finite floats on extended numeric fields
         for num_field in ("academic_percentage", "cgpa", "cgpa_scale", "land_size", "residency_years"):

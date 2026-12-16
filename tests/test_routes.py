@@ -1186,8 +1186,10 @@ class TestRoutesAndHardening(unittest.TestCase):
         rendered_possible_p2 = [
             html_lib.unescape(n) for n in re.findall(r'<h3 class="scheme-title">(.*?)</h3>', possible_sec_p2)
         ]
-        self.assertEqual(rendered_likely_p2, [r.scheme.name for r in scored_likely[20:40]])
-        self.assertEqual(rendered_possible_p2, [r.scheme.name for r in scored_possible[20:40]])
+        expected_likely_p2 = scored_likely[20:40] if len(scored_likely) > 20 else scored_likely[:20]
+        expected_possible_p2 = scored_possible[20:40] if len(scored_possible) > 20 else scored_possible[:20]
+        self.assertEqual(rendered_likely_p2, [r.scheme.name for r in expected_likely_p2])
+        self.assertEqual(rendered_possible_p2, [r.scheme.name for r in expected_possible_p2])
 
         # 2. Controlled mock catalog: neutral source labels, external warnings, unsafe links, full details, unresolved conditions
         mock_schemes = [

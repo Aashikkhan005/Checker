@@ -1325,3 +1325,249 @@ def test_retirement_alternative_does_not_override_income():
     )
     assert evaluate_scheme(UserProfile(age=58, income=50_000), scheme).status == "Possible"
     assert evaluate_scheme(UserProfile(age=58, income=200_000), scheme).status == "Not eligible"
+
+
+def test_phase_5_5b1_dmrnicmasii_and_tncmfp_not_likely_eligible_without_education():
+    """Phase 5.5B.1: dmrnicmasii and tncmfp must be Possible (never Likely or Not eligible) when education is unverified."""
+    schemes = load_schemes()
+    dmr = next((s for s in schemes if s.id == "dmrnicmasii"), None)
+    tncmfp = next((s for s in schemes if s.id == "tncmfp"), None)
+    assert dmr is not None
+    assert tncmfp is not None
+
+    qa_profile = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+
+    dmr_res = evaluate_scheme(qa_profile, dmr)
+    assert dmr_res.status == "Possible"
+    assert dmr_res.failed_reasons == []
+    assert any("Mentions levels:" in u for u in dmr_res.unknown_reasons)
+
+    # Even if male applicant provides Undergraduate, bride's education is unrepresented -> stays Possible
+    qa_with_ug = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Undergraduate",
+    )
+    dmr_ug_res = evaluate_scheme(qa_with_ug, dmr)
+    assert dmr_ug_res.status == "Possible"
+
+    # tncmfp: missing education -> Possible; Undergraduate without verified first-class academic result -> still Possible!
+    tncmfp_missing = evaluate_scheme(qa_profile, tncmfp)
+    assert tncmfp_missing.status == "Possible"
+    assert tncmfp_missing.failed_reasons == []
+    assert any("Mentions levels:" in u for u in tncmfp_missing.unknown_reasons)
+
+    tncmfp_ug = evaluate_scheme(qa_with_ug, tncmfp)
+    assert tncmfp_ug.status == "Possible"
+    assert tncmfp_ug.failed_reasons == []
+    assert any("additional academic/class qualification" in u for u in tncmfp_ug.unknown_reasons)
+
+    # Simple explicit qualification without first-class/merit qualifier matches Undergraduate,
+    # while incidental "school" in description cannot satisfy mandatory Undergraduate requirement.
+    simple_ug_scheme = Scheme(
+        id="simple-ug",
+        name="Graduate Skill Stipend",
+        description="Supports youth after school who completed higher education.",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Applicant must hold an Undergraduate degree.",
+    )
+    assert evaluate_scheme(qa_with_ug, simple_ug_scheme).status == "Likely eligible"
+    school_user = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="School (up to 10th)",
+    )
+    assert evaluate_scheme(school_user, simple_ug_scheme).status == "Possible"
+
+
+def test_phase_5_5b1_age_inferred_education_does_not_satisfy_mandatory_prerequisite():
+    """Age-inferred education must not satisfy an explicit mandatory qualification without user input."""
+    scheme = Scheme(
+        id="hs-mandatory",
+        name="State Merit Support",
+        min_age=16,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Applicant must have passed 12th standard.",
+    )
+    inferred_user = UserProfile(age=17, income=200_000, state="Tamil Nadu")
+    assert inferred_user.education_level == "Higher secondary (11th-12th)"
+    assert inferred_user.education_level_inferred is True
+
+    res_inferred = evaluate_scheme(inferred_user, scheme)
+    assert res_inferred.status == "Possible"
+    assert any("inferred from age" in u for u in res_inferred.unknown_reasons)
+
+    # Copying/reconstructing via dataclasses.replace or copy.copy must preserve education_level_inferred
+    import copy
+    import dataclasses
+
+    replaced_user = dataclasses.replace(inferred_user, income=150_000)
+    copied_user = copy.copy(inferred_user)
+    assert replaced_user.education_level_inferred is True
+    assert copied_user.education_level_inferred is True
+    assert evaluate_scheme(replaced_user, scheme).status == "Possible"
+    assert evaluate_scheme(copied_user, scheme).status == "Possible"
+
+    explicit_user = UserProfile(
+        age=17,
+        income=200_000,
+        state="Tamil Nadu",
+        education_level="Higher secondary (11th-12th)",
+    )
+    assert explicit_user.education_level_inferred is False
+    res_explicit = evaluate_scheme(explicit_user, scheme)
+    assert res_explicit.status == "Likely eligible"
+
+
+def test_phase_5_5b1_control_and_incidental_education_mentions_remain_likely_eligible():
+    """Control schemes and incidental education mentions must not be downgraded to Possible."""
+    qa_profile = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+
+    control_scheme = Scheme(
+        id="control-no-edu",
+        name="General Livelihood Grant",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+    )
+    assert evaluate_scheme(qa_profile, control_scheme).status == "Likely eligible"
+
+    incidental_scheme = Scheme(
+        id="incidental-edu",
+        name="Family Welfare Assistance",
+        description="This scheme supports households with school-going children and promotes education.",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Annual family income should not exceed Rs. 3,00,000.",
+    )
+    res_incidental = evaluate_scheme(qa_profile, incidental_scheme)
+    assert res_incidental.status == "Likely eligible"
+
+    negated_scheme = Scheme(
+        id="negated-edu",
+        name="Open Artisan Allowance",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="No minimum educational qualification is required; open to all.",
+    )
+    assert evaluate_scheme(qa_profile, negated_scheme).status == "Likely eligible"
+
+
+def test_phase_5_5b1_percentage_qualifiers_and_degree_abbreviations():
+    """Verify percentage thresholds (minimum 60%, at least 75%) and degree abbreviations (B.Tech., B.E., M.Tech.)."""
+    ug_user = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Undergraduate",
+    )
+    hs_user = UserProfile(
+        age=18,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Higher secondary (11th-12th)",
+    )
+    pg_user = UserProfile(
+        age=24,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Postgraduate",
+    )
+    missing_edu_user = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+
+    # 1. Percentage thresholds followed by whitespace, punctuation, or end-of-sentence stay Possible
+    pct_min60 = Scheme(
+        id="pct-min60",
+        name="Merit Grant",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Applicant must hold an Undergraduate degree with minimum 60%.",
+    )
+    res_min60 = evaluate_scheme(ug_user, pct_min60)
+    assert res_min60.status == "Possible"
+    assert any("additional academic/class qualification" in u for u in res_min60.unknown_reasons)
+
+    pct_75 = Scheme(
+        id="pct-at-least-75",
+        name="Higher Secondary Merit Grant",
+        min_age=17,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Applicant must have passed 12th standard with at least 75% marks.",
+    )
+    res_75 = evaluate_scheme(hs_user, pct_75)
+    assert res_75.status == "Possible"
+    assert any("additional academic/class qualification" in u for u in res_75.unknown_reasons)
+
+    # 2. Degree abbreviations with trailing periods must not split mandatory clauses
+    for sid, text, matching_user in (
+        ("btech-req", "Applicant must have a B.Tech. degree.", ug_user),
+        ("be-req", "Applicant must have a B.E. degree.", ug_user),
+        ("mtech-req", "Applicant must hold an M.Tech. qualification.", pg_user),
+    ):
+        sch = Scheme(
+            id=sid,
+            name=f"Scheme {sid}",
+            min_age=18,
+            max_income=300_000,
+            states=["Tamil Nadu"],
+            eligibility_text=text,
+        )
+        assert evaluate_scheme(missing_edu_user, sch).status == "Possible"
+        assert evaluate_scheme(matching_user, sch).status == "Likely eligible"
+
+    # 3. Normal multi-sentence text splits cleanly without leaking other-beneficiary flag from unrelated sentence
+    multi_sentence = Scheme(
+        id="multi-sentence-edu",
+        name="Engineering Grant",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+        eligibility_text="Applicant must have a B.Tech. degree. The spouse must be a resident of Tamil Nadu.",
+    )
+    assert evaluate_scheme(ug_user, multi_sentence).status == "Likely eligible"
+    assert evaluate_scheme(missing_edu_user, multi_sentence).status == "Possible"

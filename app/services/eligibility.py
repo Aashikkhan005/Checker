@@ -951,16 +951,8 @@ POST_MATRIC_LEVELS: set[str] = {
 }
 
 
-def extract_scheme_education_levels(scheme: Scheme) -> set[str]:
-    """Extract required or mentioned education levels from scheme metadata.
-
-    Searches name + description + eligibility_text using word-boundary, case-insensitive keywords:
-    - school / pre-matric / 9th / 10th / 11th / 12th
-    - ITI / diploma
-    - undergraduate / UG / B.Tech / B.E. / degree
-    - postgraduate / PG / Master / M.Phil / PhD
-    """
-    text = f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''}"
+def _extract_levels_from_text(text: str) -> set[str]:
+    """Extract education levels from an arbitrary text snippet using word-boundary keywords."""
     levels: set[str] = set()
 
     # 1. PhD / Doctoral
@@ -1012,6 +1004,82 @@ def extract_scheme_education_levels(scheme: Scheme) -> set[str]:
         levels.add("Higher secondary (11th-12th)")
 
     return levels
+
+
+def extract_scheme_education_levels(scheme: Scheme) -> set[str]:
+    """Extract required or mentioned education levels from scheme metadata.
+
+    Searches name + description + eligibility_text using word-boundary, case-insensitive keywords:
+    - school / pre-matric / 9th / 10th / 11th / 12th
+    - ITI / diploma
+    - undergraduate / UG / B.Tech / B.E. / degree
+    - postgraduate / PG / Master / M.Phil / PhD
+    """
+    text = f"{scheme.name} {scheme.description or ''} {scheme.eligibility_text or ''}"
+    return _extract_levels_from_text(text)
+
+
+_MANDATORY_EDU_RE = re.compile(
+    r"\b(?:must|should|shall|required\s+to|minimum\s+(?:educational\s+)?qualification|"
+    r"educational\s+qualification|passed\s+(?:the\s+)?|degree\s+passed|diploma\s+holder)\b",
+    re.IGNORECASE,
+)
+_NEGATED_EDU_RE = re.compile(
+    r"\b(?:no\s+(?:minimum\s+)?(?:educational\s+)?qualification|irrespective\s+of\s+(?:educational\s+)?qualification|"
+    r"irrespective\s+of\s+education|regardless\s+of\s+education|not\s+mandatory|no\s+formal\s+education)\b",
+    re.IGNORECASE,
+)
+_OTHER_PERSON_EDU_RE = re.compile(
+    r"\b(?:bride|bridegroom|spouse|wife|husband|parents?|guardians?|children|child|ward|dependent)\b",
+    re.IGNORECASE,
+)
+_EXTRA_EDU_QUALIFIER_RE = re.compile(
+    r"(?:\b(?:first[\s-]?class|second[\s-]?class|distinction|honours?|honors?)\b|"
+    r"\b(?:minimum|at\s+least)\s+\d+(?:\.\d+)?\s*(?:%|percent\b)(?=\s|[.,;:!?)]|$))",
+    re.IGNORECASE,
+)
+_EDU_ABBR_DOT_RE = re.compile(
+    r"\b((?:[BM]\.(?:Tech|Sc|Com|Phil|Ed|E|A)|Ph\.D))\.(?=\s)",
+    re.IGNORECASE,
+)
+
+
+def extract_mandatory_education_requirement(scheme: Scheme) -> tuple[set[str], bool, bool]:
+    """Extract explicit mandatory educational prerequisites from eligibility_text.
+
+    Distinguishes mandatory qualification clauses from incidental educational mentions,
+    detects when the requirement applies to another person (e.g. bride/spouse/ward),
+    and detects additional academic-class/merit qualifiers (e.g. first-class, distinction)
+    that UserProfile.education_level alone cannot establish.
+
+    Returns:
+        tuple[set[str], bool, bool]: (mandatory_levels, refers_to_other_person, has_extra_qualifier)
+    """
+    elig_text = scheme.eligibility_text or ""
+    if not elig_text.strip():
+        return set(), False, False
+
+    mandatory_levels: set[str] = set()
+    refers_to_other_person = False
+    has_extra_qualifier = False
+
+    protected = _EDU_ABBR_DOT_RE.sub(r"\1<EDU_DOT>", elig_text)
+    for raw_line in re.split(r"\n+|;+|(?<=[a-z]{2}[.!?])\s+", protected):
+        clause = raw_line.replace("<EDU_DOT>", ".").strip()
+        if not clause or _NEGATED_EDU_RE.search(clause):
+            continue
+        if not _MANDATORY_EDU_RE.search(clause):
+            continue
+        clause_levels = _extract_levels_from_text(clause)
+        if not clause_levels:
+            continue
+        mandatory_levels.update(clause_levels)
+        if _OTHER_PERSON_EDU_RE.search(clause):
+            refers_to_other_person = True
+        if _EXTRA_EDU_QUALIFIER_RE.search(clause):
+            has_extra_qualifier = True
+
+    return mandatory_levels, refers_to_other_person, has_extra_qualifier
 
 
 def is_explicitly_restricted_by_name_or_beneficiary(scheme: Scheme, user_level: str | None) -> bool:
@@ -1077,8 +1145,40 @@ class EducationLevelRule(EligibilityRule):
                 message="No specific education level restriction",
             )
 
+        mandatory_levels, refers_to_other_person, has_extra_qualifier = extract_mandatory_education_requirement(scheme)
+
+        # If a mandatory educational prerequisite applies to another person (e.g. bride/spouse/ward),
+        # UserProfile cannot establish that person's qualification.
+        if refers_to_other_person:
+            sorted_levels = ", ".join(sorted(mandatory_levels or named_levels))
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message=f"Mentions levels: {sorted_levels} (applies to another person/beneficiary; confirm qualification)",
+                missing_answer=True,
+            )
+
         if user.education_level is not None:
-            if user.education_level in named_levels:
+            # Inferred age-based education must not satisfy an explicit mandatory qualification requirement.
+            if getattr(user, "education_level_inferred", False) and mandatory_levels:
+                sorted_levels = ", ".join(sorted(mandatory_levels))
+                return RuleEvaluation(
+                    rule_name=self.name,
+                    status="unknown",
+                    message=f"Mentions levels: {sorted_levels} (education level inferred from age; confirm qualification)",
+                    missing_answer=True,
+                )
+
+            target_levels = mandatory_levels if mandatory_levels else named_levels
+            if user.education_level in target_levels:
+                if has_extra_qualifier:
+                    sorted_levels = ", ".join(sorted(target_levels))
+                    return RuleEvaluation(
+                        rule_name=self.name,
+                        status="unknown",
+                        message=f"Mentions levels: {sorted_levels} (requires additional academic/class qualification; confirm criteria)",
+                        missing_answer=True,
+                    )
                 return RuleEvaluation(
                     rule_name=self.name,
                     status="passed",
@@ -1086,26 +1186,28 @@ class EducationLevelRule(EligibilityRule):
                 )
 
             if is_explicitly_restricted_by_name_or_beneficiary(scheme, user.education_level):
-                sorted_levels = ", ".join(sorted(named_levels))
+                sorted_levels = ", ".join(sorted(target_levels))
                 return RuleEvaluation(
                     rule_name=self.name,
                     status="failed",
                     message=f"Scheme is restricted to {sorted_levels}; current level is {user.education_level}",
                 )
 
-            sorted_levels = ", ".join(sorted(named_levels))
+            sorted_levels = ", ".join(sorted(target_levels))
             return RuleEvaluation(
                 rule_name=self.name,
                 status="unknown",
                 message=f"Mentions levels: {sorted_levels}",
+                missing_answer=bool(mandatory_levels),
             )
 
-        if is_explicitly_restricted_by_name_or_beneficiary(scheme, None):
-            sorted_levels = ", ".join(sorted(named_levels))
+        if mandatory_levels or is_explicitly_restricted_by_name_or_beneficiary(scheme, None):
+            sorted_levels = ", ".join(sorted(mandatory_levels or named_levels))
             return RuleEvaluation(
                 rule_name=self.name,
                 status="unknown",
                 message=f"Mentions levels: {sorted_levels}",
+                missing_answer=True,
             )
 
         return RuleEvaluation(
