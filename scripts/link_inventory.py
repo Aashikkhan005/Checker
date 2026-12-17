@@ -189,7 +189,7 @@ def build_link_inventory(records: list[dict[str, Any]], queue_limit: int | None 
     # 3. Valid URLs flagged for duplicate, PDF, or generic-directory review
     for norm, grp in valid_groups.items():
         sorted_ids = sorted(set(grp["scheme_ids"]))
-        reasons: list[str] = []
+        reasons = []
         if len(sorted_ids) > 1:
             reasons.append("duplicate_apply_url")
         if grp["is_pdf"]:
