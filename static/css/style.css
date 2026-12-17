@@ -1231,6 +1231,48 @@ details[open] > .disclosure-summary::after {
     margin-top: 2px;
 }
 
+.needs-confirmation-list {
+    margin: 0;
+    padding-left: 1.15rem;
+}
+
+.needs-confirmation-list li + li {
+    margin-top: var(--space-1);
+}
+
+.scheme-info-disclosure {
+    margin: 0;
+}
+
+.scheme-info-summary {
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 44px;
+}
+
+.scheme-info-summary::-webkit-details-marker {
+    display: none;
+}
+
+.scheme-info-summary::after {
+    content: "+";
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    flex-shrink: 0;
+}
+
+details[open] > .scheme-info-summary::after {
+    content: "−";
+}
+
 .scheme-details-disclosure {
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);

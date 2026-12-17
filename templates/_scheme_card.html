@@ -56,20 +56,28 @@
         {% endif %}
     </div>
 
-    {% if s.unknown_reasons %}
+    {% set actionable_reasons = s.actionable_unknown_reasons if s.actionable_unknown_reasons is defined else s.unknown_reasons %}
+    {% set info_reasons = s.informational_unknown_reasons if s.informational_unknown_reasons is defined else [] %}
+
+    {% if actionable_reasons %}
     <div class="scheme-needs-checking">
-        <h4 class="needs-checking-heading">Needs checking</h4>
+        <h4 class="needs-checking-heading">Needs confirmation</h4>
         <div class="needs-checking-callout">
             <svg class="status-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5"/>
                 <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
                 <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
             </svg>
-            <span>{{ s.unknown_reasons[0] }}</span>
+            {% if actionable_reasons|length == 1 %}
+            <span>{{ actionable_reasons[0] }}</span>
+            {% else %}
+            <ul class="needs-confirmation-list">
+                {% for a in actionable_reasons %}
+                <li>{{ a }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
         </div>
-        {% if s.unknown_reasons|length > 1 %}
-        <p class="needs-checking-more">More conditions to check ({{ s.unknown_reasons|length - 1 }}) &mdash; open details below.</p>
-        {% endif %}
         <p class="needs-checking-helper">Some conditions need more information; others need confirmation from the department.</p>
     </div>
     {% endif %}
@@ -77,7 +85,7 @@
     <details class="scheme-details-disclosure">
         <summary class="scheme-details-summary">Scheme details and requirements</summary>
         <div class="scheme-details-body">
-            {% set has_record_details = s.description or s.benefits or s.documents or s.application_process or s.matched_reasons or s.unknown_reasons %}
+            {% set has_record_details = s.description or s.benefits or s.documents or s.application_process or s.matched_reasons or info_reasons %}
             {% if not has_record_details %}
             <p class="text-secondary mb-2">Not listed in the available record. Check the official source.</p>
             {% else %}
@@ -106,14 +114,18 @@
                 </div>
                 {% endif %}
 
-                {% if s.unknown_reasons %}
+                {% if info_reasons %}
                 <div class="detail-subsection">
-                    <h5 class="detail-subheading">Needs Checking / Unstated Criteria</h5>
-                    <ul class="unknown-reasons-list">
-                        {% for u in s.unknown_reasons %}
-                        <li>{{ u }}</li>
-                        {% endfor %}
-                    </ul>
+                    <details class="scheme-info-disclosure">
+                        <summary class="scheme-info-summary">
+                            Other criteria not established in the available data ({{ info_reasons|length }})
+                        </summary>
+                        <ul class="unknown-reasons-list">
+                            {% for u in info_reasons %}
+                            <li>{{ u }}</li>
+                            {% endfor %}
+                        </ul>
+                    </details>
                 </div>
                 {% endif %}
 

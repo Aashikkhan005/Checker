@@ -516,6 +516,8 @@ class EligibilityResult:
     matched_reasons: list[str] = field(default_factory=list)
     failed_reasons: list[str] = field(default_factory=list)
     unknown_reasons: list[str] = field(default_factory=list)
+    actionable_unknown_reasons: list[str] = field(default_factory=list)
+    informational_unknown_reasons: list[str] = field(default_factory=list)
     score: float = 0.0
     concrete_matches: int = 0
 

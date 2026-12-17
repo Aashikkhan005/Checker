@@ -538,6 +538,8 @@ def index() -> Any:
                 "matched_reasons": r.matched_reasons,
                 "failed_reasons": r.failed_reasons,
                 "unknown_reasons": r.unknown_reasons,
+                "actionable_unknown_reasons": r.actionable_unknown_reasons,
+                "informational_unknown_reasons": r.informational_unknown_reasons,
                 "reasons": r.failed_reasons if not r.is_eligible else r.matched_reasons,
             }
 

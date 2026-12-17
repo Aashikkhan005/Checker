@@ -1656,3 +1656,84 @@ def test_phase_5_5b2_unmodeled_marriage_and_occupation_preconditions():
         states=["Tamil Nadu"],
     )
     assert evaluate_scheme(qa_profile, incidental).status == "Likely eligible"
+
+
+def test_phase_5_5b3_actionable_vs_informational_unknown_reasons():
+    """Phase 5.5B.3: separate actionable confirmation warnings from informational catalog notices without duplicates."""
+    schemes = load_schemes()
+    dmr = next((s for s in schemes if s.id == "dmrnicmasii"), None)
+    gnc = next((s for s in schemes if s.id == "gnc"), None)
+    tncmfp = next((s for s in schemes if s.id == "tncmfp"), None)
+    assert dmr is not None and gnc is not None and tncmfp is not None
+
+    qa_profile = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+
+    for scheme, expected_substrings in (
+        (dmr, ["inter-caste marriage", "Mentions levels:"]),
+        (gnc, ["artisan occupation"]),
+        (tncmfp, ["Mentions levels:"]),
+    ):
+        res = evaluate_scheme(qa_profile, scheme)
+        assert res.status == "Possible"
+        for sub in expected_substrings:
+            assert any(sub.lower() in r.lower() for r in res.actionable_unknown_reasons)
+        # Informational notices must stay out of actionable_unknown_reasons
+        assert not any("No disability requirement" in r for r in res.actionable_unknown_reasons)
+        assert any("No disability requirement" in r for r in res.informational_unknown_reasons)
+        # No duplicates and no overlap between actionable and informational
+        assert len(res.unknown_reasons) == len(set(res.unknown_reasons))
+        assert len(res.actionable_unknown_reasons) == len(set(res.actionable_unknown_reasons))
+        assert len(res.informational_unknown_reasons) == len(set(res.informational_unknown_reasons))
+        assert set(res.actionable_unknown_reasons).isdisjoint(set(res.informational_unknown_reasons))
+        assert set(res.unknown_reasons) == set(res.actionable_unknown_reasons) | set(res.informational_unknown_reasons)
+
+    # Legacy unknown_reasons preserves rule-evaluation order (interleaved informational + actionable)
+    dmr_res = evaluate_scheme(qa_profile, dmr)
+    income_idx = dmr_res.unknown_reasons.index("Income ceiling not specified in scheme data (UNKNOWN)")
+    edu_idx = next(i for i, u in enumerate(dmr_res.unknown_reasons) if "Mentions levels:" in u)
+    marriage_idx = next(i for i, u in enumerate(dmr_res.unknown_reasons) if "inter-caste marriage" in u.lower())
+    disability_idx = dmr_res.unknown_reasons.index("No disability requirement specified")
+    assert income_idx < disability_idx < edu_idx < marriage_idx
+
+    # Incidental education mention in description with explicit education_level must stay informational, not actionable
+    incidental_with_ug = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Undergraduate",
+    )
+    incidental_scheme = Scheme(
+        id="incidental-school-desc",
+        name="Household Support",
+        description="Supports families with school-going children.",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+    )
+    inc_res = evaluate_scheme(incidental_with_ug, incidental_scheme)
+    assert inc_res.actionable_unknown_reasons == []
+    assert any("Mentions levels:" in u for u in inc_res.informational_unknown_reasons)
+
+    # Ordinary Likely eligible scheme has 0 actionable reasons, keeping informational notices separate
+    ordinary = Scheme(
+        id="ordinary-tn",
+        name="General Tamil Nadu Support",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+    )
+    ord_res = evaluate_scheme(qa_profile, ordinary)
+    assert ord_res.status == "Likely eligible"
+    assert ord_res.actionable_unknown_reasons == []
+    assert len(ord_res.informational_unknown_reasons) > 0
+    assert ord_res.unknown_reasons == ord_res.informational_unknown_reasons

@@ -1255,7 +1255,8 @@ class TestRoutesAndHardening(unittest.TestCase):
             self.assertNotIn("View on MyScheme (official portal)", mock_html)
 
             # Unresolved conditions shown clearly
-            self.assertIn("Needs checking", mock_html)
+            self.assertIn("Needs confirmation", mock_html)
+            self.assertIn("Other criteria not established in the available data", mock_html)
             self.assertIn(
                 "Some conditions need more information; others need confirmation from the department.", mock_html
             )
@@ -1540,6 +1541,94 @@ class TestRoutesAndHardening(unittest.TestCase):
         self.assertIn("pageshow", js_src)
         self.assertIn("data-likely-page", js_src)
         self.assertIn("data-possible-page", js_src)
+
+    def test_phase_5_5b3_scheme_card_explanation_separation_and_api_compat(self):
+        """Phase 5.5B.3: verify Needs confirmation vs collapsed informational criteria, no duplicates, escaping, and API compatibility."""
+        from app.models import Scheme
+
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        # 1. QA Tamil Nadu profile renders dmrnicmasii, gnc, tncmfp under Possible with Needs confirmation above fold
+        res = client.post(
+            "/",
+            data={
+                "form_type": "structured",
+                "state": "Tamil Nadu",
+                "age": "22",
+                "income": "200000",
+                "community": "BC",
+                "gender": "MALE",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+        self.assertIn("Needs confirmation", html)
+        self.assertIn("Other criteria not established in the available data", html)
+        self.assertIn("Requires confirmation of inter-caste marriage", html)
+        self.assertIn("Requires confirmation of artisan occupation", html)
+
+        # Informational notices must not be duplicated in Needs confirmation (unconditional check on dmrnicmasii card)
+        possible_sec = html.split('id="possible-section"')[1]
+        dmr_card = next(
+            c
+            for c in possible_sec.split("<article ")[1:]
+            if "Dr. Muthulakshmi Reddy Ninaivu Inter-caste Marriage Assistance Scheme-II" in c
+        )
+        self.assertIn("Needs confirmation", dmr_card)
+        self.assertIn("Other criteria not established in the available data", dmr_card)
+        needs_part = dmr_card.split("Needs confirmation")[1].split("Scheme details and requirements")[0]
+        self.assertIn("Requires confirmation of inter-caste marriage", needs_part)
+        self.assertNotIn("No disability requirement specified", needs_part)
+
+        # 2. API response preserves all unknown_criteria in exact eligibility-engine order
+        from app.models import UserProfile
+        from app.services.eligibility import evaluate_scheme, load_schemes
+
+        api_res = client.post(
+            "/api/recommend",
+            json={
+                "state": "Tamil Nadu",
+                "age": 22,
+                "income": 200000,
+                "community": "BC",
+                "gender": "MALE",
+                "page_size": 50,
+            },
+        )
+        self.assertEqual(api_res.status_code, 200)
+        api_data = api_res.get_json()
+        self.assertGreater(len(api_data["eligible_schemes"]), 0)
+        qa_user = UserProfile(state="Tamil Nadu", age=22, income=200000, community="BC", category="OBC", gender="MALE")
+        catalog_by_id = {s.id: s for s in load_schemes()}
+        first_item = api_data["eligible_schemes"][0]
+        expected_engine_res = evaluate_scheme(qa_user, catalog_by_id[first_item["id"]])
+        self.assertEqual(first_item["unknown_criteria"], expected_engine_res.unknown_reasons)
+
+        # 3. HTML escaping on scheme card output
+        xss_scheme = Scheme(
+            id="xss-test",
+            name="Safe <script>alert(1)</script> Grant",
+            min_age=18,
+            max_income=300000,
+            states=["Tamil Nadu"],
+            description="Details with <script>alert(2)</script>.",
+        )
+        with patch("app.routes.load_schemes", return_value=[xss_scheme]):
+            xss_res = client.post(
+                "/",
+                data={
+                    "form_type": "structured",
+                    "state": "Tamil Nadu",
+                    "age": "22",
+                    "income": "200000",
+                    "community": "BC",
+                    "gender": "MALE",
+                },
+            )
+            self.assertEqual(xss_res.status_code, 200)
+            xss_html = xss_res.get_data(as_text=True)
+            self.assertNotIn("<script>alert(", xss_html)
 
 
 if __name__ == "__main__":

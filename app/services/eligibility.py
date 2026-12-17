@@ -49,6 +49,7 @@ class RuleEvaluation:
     status: str  # "passed", "failed", "unknown"
     message: str
     missing_answer: bool = False
+    actionable: bool = False
 
     @property
     def passed(self) -> bool:
@@ -294,6 +295,7 @@ class IncomeRule(EligibilityRule):
                     rule_name=self.name,
                     status="unknown",
                     message="Income limit applies to BC students only",
+                    actionable=True,
                 )
             if user_comm in ("BC", "BCM"):
                 effective_limit = bc_limit if bc_limit is not None else scheme.max_income
@@ -320,6 +322,7 @@ class IncomeRule(EligibilityRule):
                 rule_name=self.name,
                 status="unknown",
                 message="Income limit applies to BC students only",
+                actionable=True,
             )
 
         if scheme.max_income is None:
@@ -399,6 +402,7 @@ class CategoryRule(EligibilityRule):
                     rule_name=self.name,
                     status="unknown",
                     message=f"Mentions communities: {', '.join(tn_mentioned)}",
+                    actionable=True,
                 )
 
             eligible_str = ", ".join(scheme_cats)
@@ -832,6 +836,7 @@ class TamilNaduCommunityRule(EligibilityRule):
             rule_name=self.name,
             status="unknown",
             message=f"Mentions communities: {', '.join(mentioned)}",
+            actionable=True,
         )
 
 
@@ -1199,6 +1204,7 @@ class EducationLevelRule(EligibilityRule):
                 status="unknown",
                 message=f"Mentions levels: {sorted_levels}",
                 missing_answer=bool(mandatory_levels),
+                actionable=bool(mandatory_levels),
             )
 
         if mandatory_levels or is_explicitly_restricted_by_name_or_beneficiary(scheme, None):
@@ -1997,6 +2003,8 @@ class RuleEngine:
         matched_reasons: list[str] = []
         failed_reasons: list[str] = []
         unknown_reasons: list[str] = []
+        actionable_unknown_reasons: list[str] = []
+        informational_unknown_reasons: list[str] = []
         evidence: set[str] = set()
         missing_answer = False
 
@@ -2019,7 +2027,11 @@ class RuleEngine:
             elif status == "failed":
                 failed_reasons.append(f"No qualification path satisfied: {description}")
             else:
-                unknown_reasons.append(f"Qualification path needs confirmation: {description}")
+                reason_text = f"Qualification path needs confirmation: {description}"
+                if reason_text not in unknown_reasons:
+                    unknown_reasons.append(reason_text)
+                if reason_text not in actionable_unknown_reasons:
+                    actionable_unknown_reasons.append(reason_text)
                 missing_answer = True
 
         field_rules = {
@@ -2080,7 +2092,17 @@ class RuleEngine:
             else:
                 if res.message not in unknown_reasons:
                     unknown_reasons.append(res.message)
+                if res.missing_answer or res.actionable:
+                    if res.message not in actionable_unknown_reasons:
+                        actionable_unknown_reasons.append(res.message)
+                elif res.message not in informational_unknown_reasons:
+                    informational_unknown_reasons.append(res.message)
                 missing_answer = missing_answer or res.missing_answer
+
+        # Remove any overlap so a reason never appears in both actionable and informational lists
+        informational_unknown_reasons = [
+            u for u in informational_unknown_reasons if u not in actionable_unknown_reasons
+        ]
 
         # Check if the user left a field blank that the scheme restricts
         blank_restriction = self._has_blank_restriction(user, scheme)
@@ -2115,6 +2137,8 @@ class RuleEngine:
             matched_reasons=matched_reasons,
             failed_reasons=failed_reasons,
             unknown_reasons=unknown_reasons,
+            actionable_unknown_reasons=actionable_unknown_reasons,
+            informational_unknown_reasons=informational_unknown_reasons,
             score=0.0,
             concrete_matches=len(evidence),
         )
