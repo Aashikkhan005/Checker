@@ -1571,3 +1571,88 @@ def test_phase_5_5b1_percentage_qualifiers_and_degree_abbreviations():
     )
     assert evaluate_scheme(ug_user, multi_sentence).status == "Likely eligible"
     assert evaluate_scheme(missing_edu_user, multi_sentence).status == "Possible"
+
+
+def test_phase_5_5b2_unmodeled_marriage_and_occupation_preconditions():
+    """Phase 5.5B.2: verify dmrnicmasii (marriage) and gnc (artisan) are Possible without downgrading unrelated schemes."""
+    schemes = load_schemes()
+    dmr = next((s for s in schemes if s.id == "dmrnicmasii"), None)
+    gnc = next((s for s in schemes if s.id == "gnc"), None)
+    assert dmr is not None
+    assert gnc is not None
+
+    qa_profile = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+
+    # 1. dmrnicmasii remains Possible with specific marriage/couple confirmation reason + preserved education check
+    dmr_res = evaluate_scheme(qa_profile, dmr)
+    assert dmr_res.status == "Possible"
+    assert dmr_res.failed_reasons == []
+    assert any("inter-caste marriage" in u.lower() for u in dmr_res.unknown_reasons)
+    assert any("Mentions levels:" in u for u in dmr_res.unknown_reasons)
+
+    # 2. gnc becomes Possible with specific artisan occupation confirmation reason
+    gnc_res = evaluate_scheme(qa_profile, gnc)
+    assert gnc_res.status == "Possible"
+    assert gnc_res.failed_reasons == []
+    assert any("artisan occupation" in u.lower() for u in gnc_res.unknown_reasons)
+
+    # 3. Supplying unrelated education does not satisfy marriage or artisan prerequisites
+    qa_with_edu = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+        education_level="Undergraduate",
+    )
+    assert evaluate_scheme(qa_with_edu, dmr).status == "Possible"
+    assert evaluate_scheme(qa_with_edu, gnc).status == "Possible"
+
+    # 4. Failed independent conditions still produce Not eligible
+    wrong_state = UserProfile(
+        age=22,
+        income=200_000,
+        category="OBC",
+        gender="MALE",
+        state="Karnataka",
+    )
+    assert evaluate_scheme(wrong_state, dmr).status == "Not eligible"
+    assert evaluate_scheme(wrong_state, gnc).status == "Not eligible"
+
+    over_age_gnc = UserProfile(
+        age=35,
+        income=200_000,
+        category="OBC",
+        community="BC",
+        gender="MALE",
+        state="Tamil Nadu",
+    )
+    assert evaluate_scheme(over_age_gnc, gnc).status == "Not eligible"
+
+    # 5 & 6. Ordinary schemes and incidental marriage/artisan mentions in description remain Likely eligible
+    ordinary = Scheme(
+        id="ordinary-tn",
+        name="General Tamil Nadu Support",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+    )
+    assert evaluate_scheme(qa_profile, ordinary).status == "Likely eligible"
+
+    incidental = Scheme(
+        id="incidental-marriage-artisan",
+        name="Community Credit Support",
+        description="Provides low-interest credit for family needs, marriage expenses, or artisan tool purchases.",
+        min_age=18,
+        max_income=300_000,
+        states=["Tamil Nadu"],
+    )
+    assert evaluate_scheme(qa_profile, incidental).status == "Likely eligible"

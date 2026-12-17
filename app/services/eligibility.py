@@ -1806,6 +1806,38 @@ class ResidencyDurationRule(EligibilityRule):
         )
 
 
+# Curated map of scheme IDs with verified mandatory preconditions not represented in UserProfile.
+# Each entry maps a catalog scheme ID to a specific confirmation reason appended to unknown_reasons
+# so the scheme is classified Possible rather than Likely eligible without disqualifying.
+UNMODELED_SCHEME_PREREQUISITES: dict[str, str] = {
+    "dmrnicmasii": "Requires confirmation of inter-caste marriage / newly married couple status (not collected in this form)",
+    "gnc": "Requires confirmation of artisan occupation status (not collected in this form)",
+}
+
+
+class UnmodeledPreconditionRule(EligibilityRule):
+    """Flags verified mandatory preconditions (e.g., marriage/occupation) unrepresented in UserProfile."""
+
+    @property
+    def name(self) -> str:
+        return "Unmodeled Preconditions"
+
+    def evaluate(self, user: UserProfile, scheme: Scheme) -> RuleEvaluation:
+        reason = UNMODELED_SCHEME_PREREQUISITES.get(scheme.id)
+        if reason:
+            return RuleEvaluation(
+                rule_name=self.name,
+                status="unknown",
+                message=reason,
+                missing_answer=True,
+            )
+        return RuleEvaluation(
+            rule_name=self.name,
+            status="passed",
+            message="No unmodeled mandatory preconditions flagged",
+        )
+
+
 class RuleEngine:
     """Configurable pipeline that evaluates multiple eligibility rules."""
 
@@ -1831,12 +1863,13 @@ class RuleEngine:
             AcademicCriteriaRule(),
             LandholdingRule(),
             ResidencyDurationRule(),
+            UnmodeledPreconditionRule(),
         ]
 
     @staticmethod
     def _is_concrete_match(rule: EligibilityRule, scheme: Scheme, user: UserProfile) -> bool:
         """Determine if a passed rule counts as concrete evidence."""
-        if isinstance(rule, StatusRule):
+        if isinstance(rule, (StatusRule, UnmodeledPreconditionRule)):
             return False
 
         if isinstance(rule, AgeRule):
@@ -2045,7 +2078,8 @@ class RuleEngine:
             elif res.status == "failed":
                 failed_reasons.append(res.message)
             else:
-                unknown_reasons.append(res.message)
+                if res.message not in unknown_reasons:
+                    unknown_reasons.append(res.message)
                 missing_answer = missing_answer or res.missing_answer
 
         # Check if the user left a field blank that the scheme restricts
