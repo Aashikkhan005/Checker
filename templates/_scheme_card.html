@@ -160,14 +160,20 @@
         <div class="scheme-actions-row">
             {% if safe_official %}
             {% set official_type = safe_official|apply_url_type %}
-            {% set official_label = 'Official information' if official_type == 'gov' else 'Scheme information source' %}
+            {% if official_type == 'pdf' %}
+                {% set official_label = 'Official document (PDF)' %}
+            {% elif official_type == 'gov' %}
+                {% set official_label = 'Official information' %}
+            {% else %}
+                {% set official_label = 'Scheme information source' %}
+            {% endif %}
             <div class="apply-link-group">
                 <a href="{{ safe_official }}" target="_blank" rel="noopener noreferrer" class="btn-source-outline"
                    aria-label="{{ official_label }} for {{ s.name }} (opens in new tab)">
                     {{ official_label }} &#8599;
                 </a>
                 {% if official_type == 'pdf' %}
-                <span class="badge badge-pdf">PDF form</span>
+                <span class="badge badge-pdf">PDF document</span>
                 {% elif official_type == 'external' %}
                 <span class="badge badge-external">External site - check before entering personal details</span>
                 {% endif %}
@@ -177,19 +183,22 @@
             {% if safe_apply %}
             {% set url_type = safe_apply|apply_url_type %}
             {% if url_type == 'pdf' %}
-                {% set badge_text = 'PDF form' %}
+                {% set apply_label = 'Department document (PDF)' %}
+                {% set badge_text = 'PDF document' %}
                 {% set badge_cls = 'badge-pdf' %}
             {% elif url_type == 'gov' %}
+                {% set apply_label = 'Department / related link' %}
                 {% set badge_text = 'Government site' %}
                 {% set badge_cls = 'badge-gov' %}
             {% else %}
+                {% set apply_label = 'Department / related link' %}
                 {% set badge_text = 'External site - check before entering personal details' %}
                 {% set badge_cls = 'badge-external' %}
             {% endif %}
             <div class="apply-link-group">
                 <a href="{{ safe_apply }}" target="_blank" rel="noopener noreferrer" class="btn-source-secondary"
-                   aria-label="Apply or department link for {{ s.name }} (opens in new tab)">
-                    Apply / department link &#8599;
+                   aria-label="{{ apply_label }} for {{ s.name }} (opens in new tab)">
+                    {{ apply_label }} &#8599;
                 </a>
                 <span class="badge {{ badge_cls }}">{{ badge_text }}</span>
             </div>

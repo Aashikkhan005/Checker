@@ -889,8 +889,11 @@ class TestRoutesAndHardening(unittest.TestCase):
         # Official information label (neutral)
         self.assertIn("Official information", html)
         self.assertNotIn("View on MyScheme (official portal)", html)
-        # Apply link label
-        self.assertIn("Apply / department link", html)
+        # Honest apply/document labels (never claim unverified link is a direct apply portal or PDF form)
+        self.assertIn("Department / related link", html)
+        self.assertIn("Department document (PDF)", html)
+        self.assertNotIn("Apply / department link", html)
+        self.assertNotIn("PDF form", html)
         # Card footer note
         self.assertIn(
             "Confirm current conditions with the responsible department. Check destination URLs carefully; apply only through official government websites.",
@@ -898,7 +901,7 @@ class TestRoutesAndHardening(unittest.TestCase):
         )
         # Badges present in search results
         self.assertIn("Government site", html)
-        self.assertIn("PDF form", html)
+        self.assertIn("PDF document", html)
         self.assertIn("External site - check before entering personal details", html)
 
     def test_apply_badge_classification_rules(self):
@@ -925,14 +928,17 @@ class TestRoutesAndHardening(unittest.TestCase):
         {% set safe_apply = s.apply_url|safe_url %}
         {% set url_type = safe_apply|apply_url_type %}
         {% if url_type == 'pdf' %}
-            {% set badge_text = 'PDF form' %}
+            {% set apply_label = 'Department document (PDF)' %}
+            {% set badge_text = 'PDF document' %}
         {% elif url_type == 'gov' %}
+            {% set apply_label = 'Department / related link' %}
             {% set badge_text = 'Government site' %}
         {% else %}
+            {% set apply_label = 'Department / related link' %}
             {% set badge_text = 'External site - check before entering personal details' %}
         {% endif %}
         <span class="badge">{{ badge_text }}</span>
-        <a href="{{ safe_apply }}">Apply / department link</a>
+        <a href="{{ safe_apply }}">{{ apply_label }}</a>
         {% endif %}
         """
 
@@ -940,7 +946,7 @@ class TestRoutesAndHardening(unittest.TestCase):
             # 1. Government portal (.gov.in)
             h_gov = render_template_string(template_snippet, scheme={"apply_url": "https://scholarships.gov.in"})
             self.assertIn("Government site", h_gov)
-            self.assertIn("Apply / department link", h_gov)
+            self.assertIn("Department / related link", h_gov)
 
             # 2. Spoofed query/subdomain/prefix domains must be External site
             for spoof_url in (
@@ -952,20 +958,23 @@ class TestRoutesAndHardening(unittest.TestCase):
                 h_spoof = render_template_string(template_snippet, scheme={"apply_url": spoof_url})
                 self.assertIn("External site - check before entering personal details", h_spoof)
 
-            # 3. PDF form with .gov.in in query string
+            # 3. PDF document with .gov.in in query string
             h_pdf = render_template_string(
                 template_snippet, scheme={"apply_url": "https://example.com/file.pdf?x=.gov.in"}
             )
-            self.assertIn("PDF form", h_pdf)
+            self.assertIn("PDF document", h_pdf)
+            self.assertIn("Department document (PDF)", h_pdf)
 
             # 4. Invalid URL (javascript:)
             h_inv = render_template_string(template_snippet, scheme={"apply_url": "javascript:alert(1)"})
-            self.assertNotIn("Apply / department link", h_inv)
+            self.assertNotIn("Department / related link", h_inv)
+            self.assertNotIn("Department document (PDF)", h_inv)
             self.assertNotIn("badge", h_inv)
 
             # 5. None / missing apply_url
             h_none = render_template_string(template_snippet, scheme={"apply_url": None})
-            self.assertNotIn("Apply / department link", h_none)
+            self.assertNotIn("Department / related link", h_none)
+            self.assertNotIn("Department document (PDF)", h_none)
 
     def test_snapshot_month_calculation_and_footer_text(self):
         """Ensure snapshot month ignores null scraped_at, never uses imported_at, and renders in footer."""
@@ -1629,6 +1638,122 @@ class TestRoutesAndHardening(unittest.TestCase):
             self.assertEqual(xss_res.status_code, 200)
             xss_html = xss_res.get_data(as_text=True)
             self.assertNotIn("<script>alert(", xss_html)
+
+    def test_phase_5_5d2_honest_application_link_labels(self):
+        """Phase 5.5D.2: verify honest PDF/department/missing/invalid link labels without changing API URLs or eligibility."""
+        from app.models import Scheme
+
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        client = self.app.test_client()
+
+        mock_catalog = [
+            Scheme(
+                id="pdf-scheme",
+                name="PDF Document Scheme",
+                min_age=18,
+                max_income=300000,
+                states=["Tamil Nadu"],
+                official_url="https://www.myscheme.gov.in/schemes/pdf-scheme",
+                apply_url="https://cms.tn.gov.in/sites/default/files/documents/charter.pdf?x=1",
+            ),
+            Scheme(
+                id="html-scheme",
+                name="Directory HTML Scheme",
+                min_age=18,
+                max_income=300000,
+                states=["Tamil Nadu"],
+                official_url="https://www.myscheme.gov.in/schemes/html-scheme",
+                apply_url="https://mariyojana.gujarat.gov.in/Schemeatoz.aspx",
+            ),
+            Scheme(
+                id="empty-apply-scheme",
+                name="Empty Apply Scheme",
+                min_age=18,
+                max_income=300000,
+                states=["Tamil Nadu"],
+                official_url="https://www.myscheme.gov.in/schemes/empty-apply",
+                apply_url="",
+            ),
+            Scheme(
+                id="unsafe-apply-scheme",
+                name="Unsafe Apply Scheme",
+                min_age=18,
+                max_income=300000,
+                states=["Tamil Nadu"],
+                official_url="https://www.myscheme.gov.in/schemes/unsafe-apply",
+                apply_url="javascript:alert(1)",
+            ),
+        ]
+
+        with patch("app.routes.load_schemes", return_value=mock_catalog):
+            res = client.post(
+                "/",
+                data={
+                    "form_type": "structured",
+                    "state": "Tamil Nadu",
+                    "age": "22",
+                    "income": "200000",
+                    "community": "BC",
+                    "gender": "MALE",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            html = res.get_data(as_text=True)
+
+            # Never claim unverified PDFs or links are direct apply portals or PDF forms
+            self.assertNotIn("Apply / department link", html)
+            self.assertNotIn("PDF form", html)
+            self.assertNotIn("javascript:alert", html)
+            self.assertNotIn(" style=", html)
+
+            cards = {card.split('aria-label="')[1].split('"')[0]: card for card in html.split("<article ")[1:]}
+
+            # 1. Generic .pdf -> Department document (PDF) + PDF document
+            pdf_card = cards["PDF Document Scheme"]
+            self.assertIn("Department document (PDF) &#8599;", pdf_card)
+            self.assertIn("PDF document", pdf_card)
+            self.assertIn("Official information &#8599;", pdf_card)
+            self.assertIn('rel="noopener noreferrer"', pdf_card)
+
+            # 2. Generic HTML -> Department / related link + Government site
+            html_card = cards["Directory HTML Scheme"]
+            self.assertIn("Department / related link &#8599;", html_card)
+            self.assertIn("Government site", html_card)
+            self.assertIn("Official information &#8599;", html_card)
+
+            # 3. Empty apply_url -> no apply button, Official information kept
+            empty_card = cards["Empty Apply Scheme"]
+            self.assertNotIn("Department / related link", empty_card)
+            self.assertNotIn("Department document (PDF)", empty_card)
+            self.assertIn("Official information &#8599;", empty_card)
+
+            # 4. Unsafe apply_url -> non-clickable (no button rendered)
+            unsafe_card = cards["Unsafe Apply Scheme"]
+            self.assertNotIn("Department / related link", unsafe_card)
+            self.assertNotIn("Department document (PDF)", unsafe_card)
+            self.assertIn("Official information &#8599;", unsafe_card)
+
+            # 5. API contract & eligibility decisions preserved
+            api_res = client.post(
+                "/api/recommend",
+                json={
+                    "state": "Tamil Nadu",
+                    "age": 22,
+                    "income": 200000,
+                    "community": "BC",
+                    "gender": "MALE",
+                },
+            )
+            self.assertEqual(api_res.status_code, 200)
+            api_data = api_res.get_json()
+            self.assertEqual(api_data["likely_eligible_count"], 4)
+            by_id = {s["id"]: s for s in api_data["eligible_schemes"]}
+            self.assertEqual(
+                by_id["pdf-scheme"]["apply_url"],
+                "https://cms.tn.gov.in/sites/default/files/documents/charter.pdf?x=1",
+            )
+            self.assertEqual(by_id["html-scheme"]["apply_url"], "https://mariyojana.gujarat.gov.in/Schemeatoz.aspx")
+            self.assertIsNone(by_id["unsafe-apply-scheme"]["apply_url"])
 
 
 if __name__ == "__main__":
