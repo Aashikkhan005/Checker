@@ -345,3 +345,149 @@ def test_interrupted_journal_blocks_writes_and_recovers_both_files(tmp_path: Pat
     assert not journal_file.exists()
     assert schemes_file.read_bytes() == orig_cat
     assert audit_file.read_bytes() == orig_aud
+
+
+def test_phase_5_5d4b_apply_url_null_proposals_require_human_approval_and_fresh_hashes(tmp_path: Path) -> None:
+    """Verify null apply_url proposals require human approval, attestation, fresh hash, and matching old_value."""
+    dmr_rec = _sample_scheme(sid="dmrnicmasii")
+    dmr_rec["apply_url"] = "https://cms.tn.gov.in/sites/default/files/documents/swwe_e_cc_2022_23.pdf"
+    gnc_rec = _sample_scheme(sid="gnc")
+    gnc_rec["apply_url"] = "https://poompuhar.com/tnhdc/downloads/1697107607445135746.pdf"
+
+    schemes_file = tmp_path / "schemes.json"
+    backup_file = tmp_path / "backup.json"
+    audit_file = tmp_path / "audit.json"
+    orig_bytes = (json.dumps([dmr_rec, gnc_rec], indent=2) + "\n").encode("utf-8")
+    schemes_file.write_bytes(orig_bytes)
+    ref_date = datetime.date(2026, 12, 17)
+
+    # 1. pending_review proposals cannot be applied
+    pending_dmr = CorrectionProposal(
+        proposal_id="dmrnicmasii:apply_url",
+        scheme_id="dmrnicmasii",
+        field="apply_url",
+        record_sha256=compute_record_hash(dmr_rec),
+        old_value=dmr_rec["apply_url"],
+        proposed_value=None,
+        evidence_url="https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/",
+        evidence_date="2026-12-17",
+        source_type="official_portal",
+        review_status="pending_review",
+        approval_attestation=None,
+        rationale="Pending human review for broken apply_url.",
+    )
+    pending_gnc = CorrectionProposal(
+        proposal_id="gnc:apply_url",
+        scheme_id="gnc",
+        field="apply_url",
+        record_sha256=compute_record_hash(gnc_rec),
+        old_value=gnc_rec["apply_url"],
+        proposed_value=None,
+        evidence_url="https://www.myscheme.gov.in/schemes/gnc",
+        evidence_date="2026-12-17",
+        source_type="official_portal",
+        review_status="pending_review",
+        approval_attestation=None,
+        rationale="Pending human review for broken apply_url.",
+    )
+    res_pending = apply_approved_proposals(
+        [pending_dmr, pending_gnc],
+        schemes_file,
+        backup_file,
+        audit_file,
+        reference_date=ref_date,
+    )
+    assert res_pending["applied_count"] == 0
+    assert res_pending["rejected_count"] == 2
+    assert schemes_file.read_bytes() == orig_bytes
+    # 2. Missing approval_attestation is rejected even if status is approved
+    no_att = pending_dmr.model_copy(update={"review_status": "approved", "approval_attestation": None})
+    dry_no_att = dry_run_proposals([no_att], schemes_path=schemes_file, reference_date=ref_date)
+    assert dry_no_att["batch_valid"] is False
+    assert any("approval_attestation" in e for e in dry_no_att["rejected"][0]["errors"])
+
+    # 3. Stale record_sha256 is rejected
+    stale_hash = _approved_proposal(
+        dmr_rec,
+        field="apply_url",
+        proposed_value=None,
+        evidence_url="https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/",
+        evidence_date="2026-12-17",
+        approval_date="2026-12-17",
+        record_sha256="0" * 64,
+    )
+    stale_digest = compute_approval_digest(
+        stale_hash,
+        approved_by="reviewer@example.org",
+        approval_date="2026-12-17",
+        evidence_reference="Tirupathur NIC",
+    )
+    stale_hash = stale_hash.model_copy(
+        update={
+            "approval_attestation": ApprovalAttestation(
+                approved_by="reviewer@example.org",
+                approval_date="2026-12-17",
+                evidence_reference="Tirupathur NIC",
+                approval_digest=stale_digest,
+            )
+        }
+    )
+    dry_stale = dry_run_proposals([stale_hash], schemes_path=schemes_file, reference_date=ref_date)
+    assert dry_stale["batch_valid"] is False
+    assert any("Stale record hash" in e for e in dry_stale["rejected"][0]["errors"])
+
+    # 4. Mismatched old_value is rejected
+    bad_old = _approved_proposal(
+        gnc_rec,
+        field="apply_url",
+        proposed_value=None,
+        evidence_url="https://www.myscheme.gov.in/schemes/gnc",
+        evidence_date="2026-12-17",
+        approval_date="2026-12-17",
+        old_value="https://example.com/different.pdf",
+    )
+    bad_old_digest = compute_approval_digest(
+        bad_old,
+        approved_by="reviewer@example.org",
+        approval_date="2026-12-17",
+        evidence_reference="TNHDC PDF",
+    )
+    bad_old = bad_old.model_copy(
+        update={
+            "approval_attestation": ApprovalAttestation(
+                approved_by="reviewer@example.org",
+                approval_date="2026-12-17",
+                evidence_reference="TNHDC PDF",
+                approval_digest=bad_old_digest,
+            )
+        }
+    )
+    dry_bad_old = dry_run_proposals([bad_old], schemes_path=schemes_file, reference_date=ref_date)
+    assert dry_bad_old["batch_valid"] is False
+    assert any("Stale field value" in e for e in dry_bad_old["rejected"][0]["errors"])
+
+    # 5. Valid test-only human-attested proposals pass dry-run only without mutating catalog
+    valid_dmr = _approved_proposal(
+        dmr_rec,
+        field="apply_url",
+        proposed_value=None,
+        evidence_url="https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/",
+        evidence_date="2026-12-17",
+        approval_date="2026-12-17",
+        evidence_reference="Tirupathur NIC",
+    )
+    valid_gnc = _approved_proposal(
+        gnc_rec,
+        field="apply_url",
+        proposed_value=None,
+        evidence_url="https://www.myscheme.gov.in/schemes/gnc",
+        evidence_date="2026-12-17",
+        approval_date="2026-12-17",
+        evidence_reference="TNHDC 2026-27 PDF",
+    )
+    dry_ok = dry_run_proposals([valid_dmr, valid_gnc], schemes_path=schemes_file, reference_date=ref_date)
+    assert dry_ok["batch_valid"] is True
+    assert dry_ok["applicable_count"] == 2
+    assert dry_ok["affected_scheme_ids"] == ["dmrnicmasii", "gnc"]
+    assert all(ch["proposed_value"] is None for ch in dry_ok["changes"])
+    assert schemes_file.read_bytes() == orig_bytes

@@ -1812,3 +1812,79 @@ def test_api_page_budget_includes_disqualified_records():
         assert second["eligible_schemes"] == []
         assert [item["id"] for item in second["ineligible_schemes"]] == ["excluded"]
         assert second["has_next"] is False
+
+
+def test_phase_5_5d4b_missing_apply_url_hides_apply_link_and_preserves_official_url():
+    """Verify apply_url=None hides department/apply links, keeps official_url, and serializes JSON null."""
+    import re
+
+    from app.models import Scheme
+
+    app = create_app()
+    app.config["RATELIMIT_ENABLED"] = False
+    client = app.test_client()
+
+    scheme = Scheme(
+        id="null-apply-scheme",
+        name="Null Apply Scheme",
+        official_url="https://www.myscheme.gov.in/schemes/null-apply-scheme",
+        apply_url=None,
+        min_age=18,
+        max_income=300000,
+        states=["All"],
+    )
+
+    with patch("app.routes.load_schemes", return_value=[scheme]):
+        home = client.get("/")
+        assert home.status_code == 200
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', home.get_data(as_text=True))
+        assert csrf_match is not None
+
+        html_res = client.post(
+            "/",
+            data={
+                "csrf_token": csrf_match.group(1),
+                "state": "Tamil Nadu",
+                "age": "22",
+                "income": "200000",
+                "community": "BC",
+                "gender": "MALE",
+            },
+        )
+        assert html_res.status_code == 200
+        html = html_res.get_data(as_text=True)
+
+        card_start = html.find('aria-label="Null Apply Scheme"')
+        assert card_start != -1
+        card_end = html.find("</article>", card_start)
+        assert card_end != -1
+        card_html = html[card_start:card_end]
+
+        assert "Official information &#8599;" in card_html
+        assert 'href="https://www.myscheme.gov.in/schemes/null-apply-scheme"' in card_html
+        assert "Department / related link" not in card_html
+        assert "Department document (PDF)" not in card_html
+        assert "btn-source-secondary" not in card_html
+        assert 'href=""' not in card_html
+        assert 'href="None"' not in card_html
+        assert ">None<" not in card_html
+
+        api_res = client.post(
+            "/api/recommend",
+            json={
+                "state": "Tamil Nadu",
+                "age": 22,
+                "income": 200000,
+                "community": "BC",
+                "gender": "MALE",
+            },
+        )
+        assert api_res.status_code == 200
+        api_text = api_res.get_data(as_text=True)
+        api_data = api_res.get_json()
+        assert len(api_data["eligible_schemes"]) == 1
+        item = api_data["eligible_schemes"][0]
+        assert item["id"] == "null-apply-scheme"
+        assert item["official_url"] == "https://www.myscheme.gov.in/schemes/null-apply-scheme"
+        assert item["apply_url"] is None
+        assert '"apply_url":null' in api_text or '"apply_url": null' in api_text
