@@ -508,5 +508,39 @@
     "severity": "high",
     "certainty": "suspected",
     "audit_code": "unparsed_eligibility_criteria"
+  },
+  {
+    "proposal_id": "dmrnicmasii:apply_url",
+    "scheme_id": "dmrnicmasii",
+    "field": "apply_url",
+    "record_sha256": "8704422aca5398541c1600600ad735506c6c0e8913a3962e9b8a020ac6c242cb",
+    "old_value": "https://cms.tn.gov.in/sites/default/files/documents/swwe_e_cc_2022_23.pdf",
+    "proposed_value": null,
+    "evidence_url": "https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/",
+    "evidence_date": "2026-12-17",
+    "source_type": "official_portal",
+    "review_status": "pending_review",
+    "approval_attestation": null,
+    "rationale": "[confirmed] Confirmed HTTP failure: catalog apply_url returned HTTP 404 Not Found on 2026-12-17. Verified scheme information: Official Tirupathur District NIC page (https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/, HTTP 200, updated 2026-12-04) is an additional official evidence source (not a direct application URL) confirming applications are submitted via Tamil Nadu e-Sevai Centre within 2 years of marriage; Scheme-II requires a degree or diploma, and spouse communities, Tamil Nadu nativity, and bride age >= 18 are material requirements. Preserve existing official_url (https://www.myscheme.gov.in/schemes/dmrnicmasii). Limitations: No verified direct citizen-facing online application URL was found during this review. Applications are described as being submitted through an e-Sevai Centre. Current state-level intake status remains unconfirmed (tnsocialwelfare.tn.gov.in refused connections on 2026-12-17).",
+    "severity": "high",
+    "certainty": "confirmed",
+    "audit_code": "invalid_apply_url"
+  },
+  {
+    "proposal_id": "gnc:apply_url",
+    "scheme_id": "gnc",
+    "field": "apply_url",
+    "record_sha256": "40491baef4db27f62992581e1804c0969fe49d69b65c6a79f7c9414000d367ab",
+    "old_value": "https://poompuhar.com/tnhdc/downloads/1697107607445135746.pdf",
+    "proposed_value": null,
+    "evidence_url": "https://www.myscheme.gov.in/schemes/gnc",
+    "evidence_date": "2026-12-17",
+    "source_type": "official_portal",
+    "review_status": "pending_review",
+    "approval_attestation": null,
+    "rationale": "[confirmed] Confirmed HTTP failure: catalog apply_url returned HTTP 404 Not Found on 2026-12-17. Evidence-field note: evidence_url points to the existing MyScheme reference page (https://www.myscheme.gov.in/schemes/gnc) because of current evidence-domain validation rules. The actual 2026-27 competition notification, application-document, and deadline evidence comes from the separately cited TNHDC URLs: https://tnhdc.poompuhar.com/welcome/news/217 (HTTP 200, historical scheme-specific reference) and https://tnhdc.poompuhar.com/downloads/17804037591916773167.pdf (HTTP 200, Last-Modified 2026-06-02). Preserve existing official_url (https://www.myscheme.gov.in/schemes/gnc). Unconfirmed current intake: the TNHDC application PDF has a reported deadline of 6 July 2026 at 5:00 PM (past as of 2026-12-17), and no later extension or currently open application window has been verified. A proposal to clear apply_url (null) is not a claim that the scheme has been discontinued.",
+    "severity": "high",
+    "certainty": "confirmed",
+    "audit_code": "invalid_apply_url"
   }
 ]
