@@ -2,7 +2,7 @@
   "schema_version": "2.0",
   "benchmark_version": "2.0.0-research",
   "base_sha256": "2d874e48d46e85989dc35c1bc17bc9c3daf7de35d93068e9ef480772a7c7f9c9",
-  "catalog_sha256": "3abe642312bcef4f012e84c72c0446d91f56c6ff3f66abf5a0b074bb885ede96",
+  "catalog_sha256": "b5be819c707677338dc6b8283c9f9dde797da40d878bf602890db586efb071db",
   "role": "development_diagnostic",
   "cases": [
     {
