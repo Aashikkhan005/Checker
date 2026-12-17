@@ -542,5 +542,39 @@
     "severity": "high",
     "certainty": "confirmed",
     "audit_code": "invalid_apply_url"
+  },
+  {
+    "proposal_id": "dmrnicmasii:application_process",
+    "scheme_id": "dmrnicmasii",
+    "field": "application_process",
+    "record_sha256": "8704422aca5398541c1600600ad735506c6c0e8913a3962e9b8a020ac6c242cb",
+    "old_value": "[Online - via CSC]\nStep 1: The applicant should gather copies of the necessary documents needed to apply for the concerned scheme.\nStep 2: The applicant should visit the nearest Common Service Center (CSC) and complete the Biometric Verification Process.\nStep 3: In the application form, fill in all the mandatory fields and upload copies of all the mandatory documents.\nStep 4: Request a receipt or acknowledgment from the CSC. Ensure that the receipt contains essential details such as the date and time of submission, and a unique identification number (if applicable).\nApplication Deadline:The application should be submitted before the child completes 3 years of age.",
+    "proposed_value": "[Assisted application - through an e-Sevai Centre]\nStep 1: Gather the required documents (Marriage Registration Certificate, Inter-Caste Marriage Certificate and Community/Nativity Certificates from the Tahsildar, age proof, degree or diploma certificate for Scheme-II, Aadhaar cards, Family Ration Card, and wedding invitation).\nStep 2: Visit an e-Sevai Centre to submit the application along with the required documents.\nStep 3: Request or retain an acknowledgment if issued.\nApplication Deadline: The application must be submitted within two years from the date of marriage.",
+    "evidence_url": "https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/",
+    "evidence_date": "2026-12-17",
+    "source_type": "official_portal",
+    "review_status": "pending_review",
+    "approval_attestation": null,
+    "rationale": "[confirmed] Current application_process contains an unrelated deadline ('before the child completes 3 years of age') and omits Tamil Nadu e-Sevai Centre guidance. Official Tirupathur District NIC page (https://tirupathur.nic.in/scheme/dr-muthulakshmi-reddy-ninaivu-inter-caste-marriage-assistance-scheme/, updated 2026-12-04) confirms applications must be submitted through an e-Sevai Centre within two years from the date of marriage, and Scheme-II requires a degree or diploma. Limitation: district page is used as official state guidance; current state-level intake status on tnsocialwelfare.tn.gov.in was not confirmed.",
+    "severity": "high",
+    "certainty": "confirmed",
+    "audit_code": "inaccurate_application_process"
+  },
+  {
+    "proposal_id": "gnc:application_process",
+    "scheme_id": "gnc",
+    "field": "application_process",
+    "record_sha256": "40491baef4db27f62992581e1804c0969fe49d69b65c6a79f7c9414000d367ab",
+    "old_value": "[Offline]\nAdvertisements are released in June every year.\nStep 1: The interested applicant should take print of the prescribed format of the application form.\nStep 2: In the application form, fill in all the mandatory fields, paste the passport-sized photograph (signed across, if required), and attach copies of all the mandatory documents (self-attest, if required).\nStep 3: Submit the duly filled and signed application form along with the documents (during office hours-Monday-Friday) to the Head Office only through Poompucar Sales and Manufacturing Plant Managers.\nChairman and Managing Director\nTamil Nadu Handicrafts Development Corporation 759, Anna Road, Chennai-600 002.\nStep 4: Request a receipt or acknowledgment from the concerned authority to whom the application has been submitted. Ensure that the receipt contains essential details such as the date and time of submission, and a unique identification number (if applicable).",
+    "proposed_value": "[Offline - Annual Competition Cycle]\nNotifications are released annually; confirm on the official TNHDC/Poompuhar portal whether applications are currently open before applying.\nStep 1: Obtain the prescribed application form from the official TNHDC/Poompuhar announcement for the relevant active competition cycle.\nStep 2: Complete the application form and attach any required photographs and supporting documents.\nStep 3: Follow the submission method and address specified in the official announcement for the relevant active competition cycle.\nStep 4: Request or retain an acknowledgment if issued.",
+    "evidence_url": "https://www.myscheme.gov.in/schemes/gnc",
+    "evidence_date": "2026-12-17",
+    "source_type": "official_portal",
+    "review_status": "pending_review",
+    "approval_attestation": null,
+    "rationale": "[confirmed] Updates application_process to state that notifications are annual, applicants must confirm whether the current cycle is open before applying, and applicants should follow the submission method and address in the official announcement for the active cycle. Evidence-field note: evidence_url points to the MyScheme reference page because of current .gov.in/.nic.in evidence-domain validation rules. Actual 2026-27 cycle evidence comes from TNHDC URLs: https://tnhdc.poompuhar.com/welcome/news/217 and https://tnhdc.poompuhar.com/downloads/17804037591916773167.pdf, which reports a submission deadline of 6 July 2026 at 5:00 PM (past as of 2026-12-17, with no later extension verified). Because the Tamil-font-encoded 2026-27 PDF text could not be reliably decoded beyond '759, ..., -600 002' to confirm the street name or submission-through-managers procedure, those unverified details were replaced with an instruction to follow the active cycle's official announcement. Historical 2026 deadline is kept in this rationale rather than application_process to avoid annual staleness.",
+    "severity": "medium",
+    "certainty": "confirmed",
+    "audit_code": "inaccurate_application_process"
   }
 ]
