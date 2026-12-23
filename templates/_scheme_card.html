@@ -1,3 +1,27 @@
+{% macro format_reason(msg) -%}
+{%- set exact_map = {
+    "Age criteria not specified in scheme data (UNKNOWN)": "Age requirements are not listed in this record.",
+    "Income ceiling not specified in scheme data (UNKNOWN)": "An income limit is not listed in this record.",
+    "Category quota not specified in scheme data (UNKNOWN)": "Category requirements are not listed in this record.",
+    "Student status requirement not specified in scheme data (UNKNOWN)": "Student status requirements are not listed in this record."
+} -%}
+{%- if msg in exact_map -%}
+    {{ exact_map[msg] }}
+{%- elif msg.startswith("Mentions levels: ") -%}
+    {%- set rest = msg[17:] -%}
+    {%- if " (" in rest and rest.endswith(")") -%}
+        {%- set split_idx = rest.find(" (") -%}
+        Education levels mentioned in the record: {{ rest[:split_idx] }}{{ rest[split_idx:] }}.
+    {%- else -%}
+        Education levels mentioned in the record: {{ rest }}. Confirm the qualification requirement.
+    {%- endif -%}
+{%- elif msg.startswith("Mentions communities: ") -%}
+    Communities mentioned in the record: {{ msg[22:] }}. Confirm community eligibility.
+{%- else -%}
+    {{ msg }}
+{%- endif -%}
+{%- endmacro %}
+
 {% macro render_scheme_card(s, outcome) %}
 {% set is_likely = (outcome == 'likely') %}
 <article class="scheme-card {{ 'scheme-card-likely' if is_likely else 'scheme-card-possible' }}"
@@ -40,14 +64,14 @@
             <svg class="evidence-check-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <span>{{ s.matched_reasons[0] }}</span>
+            <span>{{ format_reason(s.matched_reasons[0]) }}</span>
         </p>
         {% if s.matched_reasons|length > 1 %}
         <details class="scheme-inline-disclosure">
             <summary class="scheme-inline-summary">More matched conditions ({{ s.matched_reasons|length - 1 }})</summary>
             <ul class="reasons-list">
                 {% for m in s.matched_reasons[1:] %}
-                <li>{{ m }}</li>
+                <li>{{ format_reason(m) }}</li>
                 {% endfor %}
             </ul>
         </details>
@@ -69,14 +93,14 @@
                 <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
                 <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
             </svg>
-            <span>{{ actionable_reasons[0] }}</span>
+            <span>{{ format_reason(actionable_reasons[0]) }}</span>
         </div>
         {% if actionable_reasons|length > 1 %}
         <details class="scheme-inline-disclosure">
             <summary class="scheme-inline-summary">More conditions needing confirmation ({{ actionable_reasons|length - 1 }})</summary>
             <ul class="needs-confirmation-list">
                 {% for a in actionable_reasons[1:] %}
-                <li>{{ a }}</li>
+                <li>{{ format_reason(a) }}</li>
                 {% endfor %}
             </ul>
         </details>
@@ -103,7 +127,7 @@
             {% else %}
                 {% if s.benefits %}
                 <div class="detail-subsection">
-                    <h5 class="detail-subheading">Official Entitlements &amp; Benefits</h5>
+                    <h5 class="detail-subheading">Benefits listed in this record</h5>
                     <div class="detail-markdown">{{ s.benefits|safe_markdown }}</div>
                 </div>
                 {% endif %}
@@ -139,7 +163,7 @@
         <div class="scheme-details-body">
             <ul class="unknown-reasons-list">
                 {% for u in info_reasons %}
-                <li>{{ u }}</li>
+                <li>{{ format_reason(u) }}</li>
                 {% endfor %}
             </ul>
         </div>

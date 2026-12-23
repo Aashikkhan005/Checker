@@ -2002,3 +2002,126 @@ def test_phase_5_6b_scheme_card_no_duplicate_overview_and_compact_evidence():
         assert "Needs confirmation" in possible_card
         assert "Other criteria not established in the available data (" in possible_card
         assert assert_flat_balanced_details(possible_card) >= 3
+
+
+def test_phase_5_6c_user_friendly_explanations_and_escaping():
+    """Phase 5.6C: verify presentation-only wording, dynamic qualifiers, escaping, and untouched API outputs."""
+    from flask import render_template_string
+
+    from app.models import Scheme
+
+    app = create_app()
+    app.config["RATELIMIT_ENABLED"] = False
+    client = app.test_client()
+
+    with app.app_context():
+        rendered = render_template_string(
+            '{% from "_scheme_card.html" import render_scheme_card %}{{ render_scheme_card(s, outcome) }}',
+            outcome="possible",
+            s={
+                "name": "Explanation Test Scheme",
+                "benefits": "Rs. 2,000",
+                "matched_reasons": ["State matches (Tamil Nadu)"],
+                "actionable_unknown_reasons": [
+                    "Mentions levels: Postgraduate, PhD",
+                    "Mentions levels: Undergraduate (applies to another person/beneficiary; confirm qualification)",
+                    "Mentions levels: Graduate (education level inferred from age; confirm qualification)",
+                    "Mentions levels: Undergraduate (requires additional academic/class qualification; confirm criteria)",
+                    "Mentions levels: <img src=x onerror=alert(1)> "
+                    "(requires additional academic/class qualification; confirm criteria)",
+                    "Unrecognized custom note <script>alert(1)</script>",
+                ],
+                "informational_unknown_reasons": [
+                    "Age criteria not specified in scheme data (UNKNOWN)",
+                    "Income ceiling not specified in scheme data (UNKNOWN)",
+                    "Category quota not specified in scheme data (UNKNOWN)",
+                    "Student status requirement not specified in scheme data (UNKNOWN)",
+                    "Mentions communities: BC, BCM",
+                    "Mentions communities: <b>BC</b><script>alert(2)</script>",
+                ],
+                "rules_matched": 1,
+                "relevance": "Low",
+            },
+        )
+
+    assert "Benefits listed in this record" in rendered
+    assert "Official Entitlements" not in rendered
+    assert "Age requirements are not listed in this record." in rendered
+    assert "An income limit is not listed in this record." in rendered
+    assert "Category requirements are not listed in this record." in rendered
+    assert "Student status requirements are not listed in this record." in rendered
+    assert (
+        "Education levels mentioned in the record: Postgraduate, PhD. Confirm the qualification requirement."
+        in rendered
+    )
+    assert (
+        "Education levels mentioned in the record: Undergraduate "
+        "(applies to another person/beneficiary; confirm qualification)."
+    ) in rendered
+    assert (
+        "Education levels mentioned in the record: Graduate (education level inferred from age; confirm qualification)."
+    ) in rendered
+    assert (
+        "Education levels mentioned in the record: Undergraduate "
+        "(requires additional academic/class qualification; confirm criteria)."
+    ) in rendered
+    assert (
+        "Education levels mentioned in the record: &lt;img src=x onerror=alert(1)&gt; "
+        "(requires additional academic/class qualification; confirm criteria)."
+    ) in rendered
+    assert "Communities mentioned in the record: BC, BCM. Confirm community eligibility." in rendered
+    assert (
+        "Communities mentioned in the record: &lt;b&gt;BC&lt;/b&gt;&lt;script&gt;alert(2)&lt;/script&gt;. "
+        "Confirm community eligibility."
+    ) in rendered
+    assert "Unrecognized custom note &lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+    assert "<script>" not in rendered
+    assert "<img " not in rendered
+
+    # Verify Likely eligible HTML card and API outputs
+    import re
+
+    scheme = Scheme(
+        id="explain-likely",
+        name="Explain Likely",
+        benefits="Rs. 1,000",
+        min_age=18,
+        max_income=300000,
+        states=["All"],
+        official_url="https://www.myscheme.gov.in/schemes/explain-likely",
+    )
+    with patch("app.routes.load_schemes", return_value=[scheme]):
+        home = client.get("/")
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', home.get_data(as_text=True))
+        assert csrf_match is not None
+        html_res = client.post(
+            "/",
+            data={
+                "csrf_token": csrf_match.group(1),
+                "state": "Tamil Nadu",
+                "age": "22",
+                "income": "200000",
+                "community": "BC",
+                "gender": "MALE",
+            },
+        )
+        assert html_res.status_code == 200
+        html = html_res.get_data(as_text=True)
+        card_start = html.find('aria-label="Explain Likely"')
+        assert card_start != -1
+        card_end = html.find("</article>", card_start)
+        assert card_end != -1
+        likely_card = html[card_start:card_end]
+        assert "Likely eligible" in likely_card
+        assert "Benefits listed in this record" in likely_card
+        assert "Official Entitlements" not in likely_card
+        assert "Student status requirements are not listed in this record." in likely_card
+        assert "Student status requirement not specified in scheme data (UNKNOWN)" not in likely_card
+
+        api_res = client.post(
+            "/api/recommend",
+            json={"state": "Tamil Nadu", "age": 22, "income": 200000, "community": "BC", "gender": "MALE"},
+        )
+        assert api_res.status_code == 200
+        api_item = api_res.get_json()["eligible_schemes"][0]
+        assert "Student status requirement not specified in scheme data (UNKNOWN)" in api_item["unknown_criteria"]
