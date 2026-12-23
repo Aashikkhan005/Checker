@@ -33,12 +33,6 @@
         {% endif %}
     </div>
 
-    {% if s.description %}
-    <div class="scheme-description scheme-overview-preview">
-        {{ s.description|safe_markdown }}
-    </div>
-    {% endif %}
-
     <div class="scheme-evidence-block">
         <h4 class="evidence-heading">What matches your details</h4>
         {% if s.matched_reasons %}
@@ -49,10 +43,17 @@
             <span>{{ s.matched_reasons[0] }}</span>
         </p>
         {% if s.matched_reasons|length > 1 %}
-        <p class="evidence-more">+ {{ s.matched_reasons|length - 1 }} more matched condition{{ 's' if (s.matched_reasons|length - 1) != 1 else '' }} in details below.</p>
+        <details class="scheme-inline-disclosure">
+            <summary class="scheme-inline-summary">More matched conditions ({{ s.matched_reasons|length - 1 }})</summary>
+            <ul class="reasons-list">
+                {% for m in s.matched_reasons[1:] %}
+                <li>{{ m }}</li>
+                {% endfor %}
+            </ul>
+        </details>
         {% endif %}
         {% else %}
-        <p class="evidence-empty">No conditions confirmed yet.</p>
+        <p class="evidence-empty">No specific eligibility conditions were confirmed from your profile.</p>
         {% endif %}
     </div>
 
@@ -68,64 +69,42 @@
                 <path d="M8 7.25V11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
                 <circle cx="8" cy="4.75" r="0.85" fill="currentColor"/>
             </svg>
-            {% if actionable_reasons|length == 1 %}
             <span>{{ actionable_reasons[0] }}</span>
-            {% else %}
+        </div>
+        {% if actionable_reasons|length > 1 %}
+        <details class="scheme-inline-disclosure">
+            <summary class="scheme-inline-summary">More conditions needing confirmation ({{ actionable_reasons|length - 1 }})</summary>
             <ul class="needs-confirmation-list">
-                {% for a in actionable_reasons %}
+                {% for a in actionable_reasons[1:] %}
                 <li>{{ a }}</li>
                 {% endfor %}
             </ul>
-            {% endif %}
-        </div>
+        </details>
+        {% endif %}
         <p class="needs-checking-helper">Some conditions need more information; others need confirmation from the department.</p>
     </div>
+    {% endif %}
+
+    {% if s.description %}
+    <details class="scheme-details-disclosure">
+        <summary class="scheme-details-summary">Scheme overview</summary>
+        <div class="scheme-details-body">
+            <div class="scheme-description">{{ s.description|safe_markdown }}</div>
+        </div>
+    </details>
     {% endif %}
 
     <details class="scheme-details-disclosure">
         <summary class="scheme-details-summary">Scheme details and requirements</summary>
         <div class="scheme-details-body">
-            {% set has_record_details = s.description or s.benefits or s.documents or s.application_process or s.matched_reasons or info_reasons %}
+            {% set has_record_details = s.benefits or s.documents or s.application_process %}
             {% if not has_record_details %}
             <p class="text-secondary mb-2">Not listed in the available record. Check the official source.</p>
             {% else %}
-                {% if s.description %}
-                <div class="detail-subsection">
-                    <h5 class="detail-subheading">Overview</h5>
-                    <div class="scheme-description">{{ s.description|safe_markdown }}</div>
-                </div>
-                {% endif %}
-
                 {% if s.benefits %}
                 <div class="detail-subsection">
                     <h5 class="detail-subheading">Official Entitlements &amp; Benefits</h5>
                     <div class="detail-markdown">{{ s.benefits|safe_markdown }}</div>
-                </div>
-                {% endif %}
-
-                {% if s.matched_reasons %}
-                <div class="detail-subsection">
-                    <h5 class="detail-subheading">Satisfied Eligibility Criteria</h5>
-                    <ul class="reasons-list">
-                        {% for m in s.matched_reasons %}
-                        <li>{{ m }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-                {% endif %}
-
-                {% if info_reasons %}
-                <div class="detail-subsection">
-                    <details class="scheme-info-disclosure">
-                        <summary class="scheme-info-summary">
-                            Other criteria not established in the available data ({{ info_reasons|length }})
-                        </summary>
-                        <ul class="unknown-reasons-list">
-                            {% for u in info_reasons %}
-                            <li>{{ u }}</li>
-                            {% endfor %}
-                        </ul>
-                    </details>
                 </div>
                 {% endif %}
 
@@ -151,6 +130,21 @@
             </div>
         </div>
     </details>
+
+    {% if info_reasons %}
+    <details class="scheme-details-disclosure scheme-info-disclosure">
+        <summary class="scheme-info-summary">
+            Other criteria not established in the available data ({{ info_reasons|length }})
+        </summary>
+        <div class="scheme-details-body">
+            <ul class="unknown-reasons-list">
+                {% for u in info_reasons %}
+                <li>{{ u }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </details>
+    {% endif %}
 
     <div class="scheme-card-footer">
         {% set safe_official = s.official_url|safe_url if s.official_url else None %}

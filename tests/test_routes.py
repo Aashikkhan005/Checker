@@ -1888,3 +1888,117 @@ def test_phase_5_5d4b_missing_apply_url_hides_apply_link_and_preserves_official_
         assert item["official_url"] == "https://www.myscheme.gov.in/schemes/null-apply-scheme"
         assert item["apply_url"] is None
         assert '"apply_url":null' in api_text or '"apply_url": null' in api_text
+
+
+def test_phase_5_6b_scheme_card_no_duplicate_overview_and_compact_evidence():
+    """Phase 5.6B: verify overview appears once, matched preview is not duplicated, and disclosures stay flat."""
+    import re
+    from html.parser import HTMLParser
+
+    import pytest
+
+    from app.models import Scheme
+
+    class _DetailsDepthChecker(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.depth = 0
+            self.count = 0
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() == "details":
+                assert self.depth == 0, "Nested <details> element detected"
+                self.depth += 1
+                self.count += 1
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag.lower() == "details":
+                assert self.depth > 0, "Unbalanced </details> element detected"
+                self.depth -= 1
+
+    def assert_flat_balanced_details(fragment: str) -> int:
+        parser = _DetailsDepthChecker()
+        parser.feed(fragment)
+        parser.close()
+        assert parser.depth == 0, "Unclosed <details> element detected"
+        return parser.count
+
+    with pytest.raises(AssertionError, match="Nested <details>"):
+        assert_flat_balanced_details(
+            "<details><summary>Outer</summary><details><summary>Inner</summary></details></details>"
+        )
+
+    app = create_app()
+    app.config["RATELIMIT_ENABLED"] = False
+    client = app.test_client()
+
+    likely_scheme = Scheme(
+        id="likely-compact",
+        name="Likely Compact Scheme",
+        description="Unique overview sentence for likely scheme.",
+        benefits="Rs. 5,000 stipend",
+        documents="Aadhaar card",
+        application_process="Apply at district office",
+        min_age=18,
+        max_age=30,
+        max_income=300000,
+        states=["Tamil Nadu"],
+        categories=["OBC"],
+        official_url="https://www.myscheme.gov.in/schemes/likely-compact",
+    )
+    possible_scheme = Scheme(
+        id="possible-compact",
+        name="Possible Compact Scheme",
+        description="Unique overview sentence for possible scheme.",
+        eligibility_text="Applicant must hold a postgraduate degree and have minimum 60% marks.",
+        min_age=None,
+        max_income=None,
+        states=["All"],
+        official_url="https://www.myscheme.gov.in/schemes/possible-compact",
+    )
+
+    with patch("app.routes.load_schemes", return_value=[likely_scheme, possible_scheme]):
+        home = client.get("/")
+        csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', home.get_data(as_text=True))
+        assert csrf_match is not None
+
+        res = client.post(
+            "/",
+            data={
+                "csrf_token": csrf_match.group(1),
+                "state": "Tamil Nadu",
+                "age": "22",
+                "income": "200000",
+                "community": "BC",
+                "gender": "MALE",
+            },
+        )
+        assert res.status_code == 200
+        html = res.get_data(as_text=True)
+
+        def extract_card(label: str) -> str:
+            start = html.find(f'aria-label="{label}"')
+            assert start != -1
+            end = html.find("</article>", start)
+            assert end != -1
+            return html[start:end]
+
+        likely_card = extract_card("Likely Compact Scheme")
+        assert likely_card.count("Unique overview sentence for likely scheme.") == 1
+        assert "Scheme overview" in likely_card
+        assert "More matched conditions (" in likely_card
+        # First matched preview must not be repeated inside the disclosure list
+        lead_match = re.search(r'<p class="evidence-lead">.*?<span>(.*?)</span>', likely_card, re.S)
+        assert lead_match is not None
+        assert likely_card.count(lead_match.group(1)) == 1
+        assert "Rs. 5,000 stipend" in likely_card
+        assert "Aadhaar card" in likely_card
+        assert "Apply at district office" in likely_card
+        assert assert_flat_balanced_details(likely_card) >= 3
+
+        possible_card = extract_card("Possible Compact Scheme")
+        assert possible_card.count("Unique overview sentence for possible scheme.") == 1
+        assert "No specific eligibility conditions were confirmed from your profile." in possible_card
+        assert "Needs confirmation" in possible_card
+        assert "Other criteria not established in the available data (" in possible_card
+        assert assert_flat_balanced_details(possible_card) >= 3
